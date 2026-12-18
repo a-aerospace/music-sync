@@ -38,7 +38,8 @@ public final class Updates extends JobService {
             else error(p,"L’installation n’a pas été autorisée. Vous pouvez continuer à écouter votre musique.");
             return;
         }
-        check(p,false);
+        if(p.returningFromInstaller){p.returningFromInstaller=false;return;}
+        if(p.updateDialog==null)check(p,false);
     }
     public boolean onStartJob(JobParameters params){
         if(!enabled(this))return false;
@@ -114,6 +115,17 @@ public final class Updates extends JobService {
         }
         throw new IOException();
     }
+    static final class Reminder {
+        static boolean hidden(boolean manual,int offered,int postponed,long until,long now){
+            return !manual&&offered==postponed&&now<until;
+        }
+    }
+    static boolean postponed(SharedPreferences s,boolean manual,int code){
+        return Reminder.hidden(manual,code,s.getInt("postponedCode",-1),s.getLong("later",0),System.currentTimeMillis());
+    }
+    static void later(SharedPreferences s,int code){
+        s.edit().putInt("postponedCode",code).putLong("later",System.currentTimeMillis()+DAY).apply();
+    }
     static boolean refresh(Context c,boolean manual)throws Exception{
         SharedPreferences s=prefs(c);
         File file=UpdateFile.file(c);
@@ -124,9 +136,13 @@ public final class Updates extends JobService {
         ByteArrayOutputStream data=new ByteArrayOutputStream();
         try{
             // The raw file CDN can ignore query parameters for several minutes.
-            String feed=manual?"https://api.github.com/repos/"+REPO+"/contents/channel.json?ref=android-dist"
-                :"https://raw.githubusercontent.com/"+REPO+"/android-dist/channel.json";
-            get(feed,data,4096);
+            try{
+                get("https://api.github.com/repos/"+REPO+"/contents/channel.json?ref=android-dist",data,4096);
+            }catch(IOException unavailable){
+                if(manual)throw unavailable;
+                data.reset();
+                get("https://raw.githubusercontent.com/"+REPO+"/android-dist/channel.json",data,4096);
+            }
         }catch(IOException offline){
             if(!ready)throw offline;
             offer(c,manual);
@@ -139,10 +155,10 @@ public final class Updates extends JobService {
             if(!manual&&c.getSystemService(ConnectivityManager.class).isActiveNetworkMetered()){
                 ui.post(()->{
                     Player p=Wireless.screen;
-                    if(p==null||p.updateDialog!=null||s.getLong("later",0)>System.currentTimeMillis())return;
+                    if(p==null||p.updateDialog!=null||postponed(s,false,next))return;
                     p.updatePrompt("Mise à jour disponible","Utiliser vos données mobiles pour télécharger la mise à jour ?",
                         "Télécharger",()->check(p,true),"Plus tard",
-                        ()->s.edit().putLong("later",System.currentTimeMillis()+DAY).apply());
+                        ()->later(s,next));
                 });
                 return false;
             }
@@ -162,7 +178,9 @@ public final class Updates extends JobService {
     }
     static void offer(Context c,boolean manual){
         ui.post(()->{
-            if(!manual&&System.currentTimeMillis()<prefs(c).getLong("later",0))return;
+            SharedPreferences s=prefs(c);
+            int code=s.getInt("code",0);
+            if(postponed(s,manual,code))return;
             Player p=Wireless.screen;
             NotificationManager nm=c.getSystemService(NotificationManager.class);
             if(p!=null){
@@ -171,7 +189,7 @@ public final class Updates extends JobService {
                 p.updatePrompt("Mise à jour disponible",
                     "Music Sync est prêt. Votre musique sera conservée.",
                     "Installer",()->install(p),"Plus tard",
-                    ()->prefs(c).edit().putLong("later",System.currentTimeMillis()+DAY).apply());
+                    ()->later(s,code));
             }else if(nm.areNotificationsEnabled()){
                 nm.createNotificationChannel(new NotificationChannel("updates","Mises à jour",NotificationManager.IMPORTANCE_DEFAULT));
                 Intent intent=new Intent(c,Player.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -203,10 +221,10 @@ public final class Updates extends JobService {
                 ui.post(()->{
                     if(Wireless.screen!=p)return;
                     try{
-                        prefs(p).edit().putLong("later",System.currentTimeMillis()+DAY).apply();
+                        p.returningFromInstaller=true;
                         p.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(UpdateFile.URI,UpdateFile.TYPE)
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-                    }catch(RuntimeException e){error(p,"Android ne peut pas lancer l’installation.");}
+                    }catch(RuntimeException e){p.returningFromInstaller=false;error(p,"Android ne peut pas lancer l’installation.");}
                 });
             }catch(Exception e){ui.post(()->error(p,"La mise à jour n’a pas pu être vérifiée. L’installation est annulée."));}
         });
