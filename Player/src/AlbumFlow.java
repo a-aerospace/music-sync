@@ -15,26 +15,24 @@ final class AlbumFlow extends View {
     final Paint art=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     final Paint shade=new Paint(Paint.ANTI_ALIAS_FLAG);
     final Matrix matrix=new Matrix();
-    final float[] source=new float[8],corners=new float[8];
-    final Path outline=new Path();
+    final float[] source={0,0,512,0,512,512,0,512},corners=new float[8];
+    final Rect crop=new Rect();
+    final RectF square=new RectF(0,0,512,512);
     final Bitmap fallback;
     final HashMap<Integer,Bitmap> visible=new HashMap<>();
     final Set<Integer> requested=new HashSet<>();
-    final int slop;
     final GestureDetector gestures;
     final DecelerateInterpolator ease=new DecelerateInterpolator(1.6f);
     ValueAnimator motion;
     float position,side,centerY;
     int selected=-1,radius;
-    boolean moved;
-    LinearGradient fade;
+    final LinearGradient fade=new LinearGradient(0,512,0,370,0xc9000000,Color.BLACK,Shader.TileMode.CLAMP);
 
     AlbumFlow(Player p){
         super(p);
         host=p;
         albums=new ArrayList<>(p.groups.values());
         fallback=BitmapFactory.decodeResource(getResources(),R.drawable.music);
-        slop=ViewConfiguration.get(p).getScaledTouchSlop();
         setBackgroundColor(Color.BLACK);
         setClickable(true);setFocusable(true);
         String initial=p.centeredAlbum!=null?p.centeredAlbum:p.page==Player.DETAIL?p.albumKey:p.service.current.key;
@@ -42,15 +40,14 @@ final class AlbumFlow extends View {
         for(int n=0;n<albums.size();n++)if(first(n).key.equals(initial)){start=n;break;}
         setPosition(start);
         gestures=new GestureDetector(p,new GestureDetector.SimpleOnGestureListener(){
-            public boolean onDown(MotionEvent e){cancelMotion();moved=false;return true;}
+            public boolean onDown(MotionEvent e){cancelMotion();return true;}
             public boolean onScroll(MotionEvent down,MotionEvent e,float dx,float dy){
-                moved=true;
-                setPosition(position+dx/Math.max(1,side*.57f));
+                setPosition(position+dx/Math.max(1,side*.50f));
                 return true;
             }
             public boolean onFling(MotionEvent down,MotionEvent e,float vx,float vy){
                 if(Math.abs(vx)<Math.abs(vy))return false;
-                float travel=Math.max(-5f,Math.min(5f,-vx*.16f/Math.max(1,side*.57f)));
+                float travel=Math.max(-5f,Math.min(5f,-vx*.14f/Math.max(1,side*.50f)));
                 snap(Math.round(position+travel));return true;
             }
             public boolean onSingleTapUp(MotionEvent e){
@@ -105,7 +102,6 @@ final class AlbumFlow extends View {
         side=Math.min(w*.44f,h*.78f);
         centerY=h*.455f;
         radius=Math.min(7,Math.max(2,(int)Math.ceil(w/(2*Math.max(1,side)*.28f))));
-        fade=new LinearGradient(0,centerY+side*.29f,0,centerY+side*.69f,0x00000000,Color.BLACK,Shader.TileMode.CLAMP);
         if(side>0)loadNearby();
     }
     void cancelMotion(){
@@ -180,32 +176,27 @@ final class AlbumFlow extends View {
             float light=project(i);
             if(corners[2]<0||corners[0]>getWidth())continue;
             Bitmap b=visible.get(i);if(b==null)b=fallback;
-            float half=Math.min(b.getWidth(),b.getHeight())*.5f;
-            float cx=b.getWidth()*.5f,cy=b.getHeight()*.5f;
-            source[0]=source[6]=cx-half;source[2]=source[4]=cx+half;
-            source[1]=source[3]=cy-half;source[5]=source[7]=cy+half;
+            int size=Math.min(b.getWidth(),b.getHeight());
+            int x=(b.getWidth()-size)/2,y=(b.getHeight()-size)/2;
+            crop.set(x,y,x+size,y+size);
             // Reflect around the bottom edge of the angled sleeve.
             float topL=corners[1],topR=corners[3];
             corners[1]=2*corners[7]-topL;corners[3]=2*corners[5]-topR;
-            drawQuad(canvas,b,55);
+            drawQuad(canvas,b,true,1);
             corners[1]=topL;corners[3]=topR;
-            drawQuad(canvas,b,255);
-            if(light<1){
-                shade.setColor(Color.argb((int)(255*(1-light)),0,0,0));
-                canvas.drawPath(outline,shade);
-            }
+            drawQuad(canvas,b,false,light);
         }
     }
-    void drawQuad(Canvas canvas,Bitmap b,int opacity){
-        outline.rewind();outline.moveTo(corners[0],corners[1]);
-        for(int k=2;k<8;k+=2)outline.lineTo(corners[k],corners[k+1]);
-        outline.close();
+    void drawQuad(Canvas canvas,Bitmap b,boolean reflection,float light){
         matrix.setPolyToPoly(source,0,corners,0,4);
-        canvas.save();canvas.clipPath(outline);
-        shade.setColor(Color.BLACK);canvas.drawPath(outline,shade);
-        art.setAlpha(opacity);canvas.drawBitmap(b,matrix,art);
-        if(opacity<255){
-            shade.setShader(fade);canvas.drawPath(outline,shade);shade.setShader(null);
+        canvas.save();canvas.concat(matrix);
+        canvas.drawBitmap(b,crop,square,art);
+        if(reflection){
+            shade.setColor(Color.BLACK);shade.setShader(fade);
+            canvas.drawRect(square,shade);shade.setShader(null);
+        }else if(light<1){
+            shade.setColor(Color.argb((int)(255*(1-light)),0,0,0));
+            canvas.drawRect(square,shade);
         }
         canvas.restore();
     }
