@@ -12,6 +12,7 @@ Dans la barre grise en bas, touchez à gauche du titre pour revenir au morceau p
 Tournez le téléphone à l’horizontale avec la rotation automatique activée. Faites glisser les pochettes vers la gauche ou la droite. Touchez un autre album pour l’écouter depuis le premier morceau. Le titre en cours apparaît en bas. Touchez la pochette de l’album en cours pour mettre en pause ou reprendre la lecture. Un symbole apparaît brièvement sur la pochette. Redressez le téléphone pour retrouver les commandes.
 
 Artistes
+À l’affichage d’un artiste, l’application recherche son nom sur Wikipédia en français, puis sur Deezer si nécessaire. Elle garde l’image en cache sur le téléphone pour une utilisation hors ligne. Si l’image manque, la pochette de l’album reste visible. Appuyez longuement sur l’artiste pour consulter la source et les crédits de son image.
 Touchez un artiste pour voir ses albums, puis une pochette pour choisir un morceau.
 
 Titres
