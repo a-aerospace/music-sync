@@ -36,6 +36,9 @@ public class Player extends Activity {
     };
     Playback service;
     FrameLayout root;
+    boolean landscape;
+    String centeredAlbum;
+    AlbumFlow flow;
     LinearLayout layout,body,mini,nav;
     int page,previous,origin,generation,width,height,columns;
     String albumKey="",query="";
@@ -104,10 +107,13 @@ public class Player extends Activity {
         view.setTag(uri);Bitmap cached=covers.get(uri);
         if(cached!=null){view.setImageBitmap(cached);return;}
         view.setImageResource(R.drawable.music);
+        loadCover(uri,result->{if(result!=null&&uri.equals(view.getTag()))view.setImageBitmap(result);});
+    }
+    void loadCover(Uri uri,java.util.function.Consumer<Bitmap> done){
         work.execute(()->{
             MediaMetadataRetriever r=new MediaMetadataRetriever();
+            Bitmap image=covers.get(uri);
             try{
-                Bitmap image=covers.get(uri);
                 if(image==null){
                     r.setDataSource(this,uri);byte[] bytes=r.getEmbeddedPicture();if(bytes==null)return;
                     BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
@@ -117,15 +123,19 @@ public class Player extends Activity {
                     image=BitmapFactory.decodeByteArray(bytes,0,bytes.length,o);
                     if(image!=null)covers.put(uri,image);
                 }
+            }catch(Exception ignored){}finally{
+                try{r.release();}catch(Exception ignored){}
                 Bitmap result=image;
-                if(result!=null)runOnUiThread(()->{if(!isDestroyed()&&uri.equals(view.getTag()))view.setImageBitmap(result);});
-            }catch(Exception ignored){}finally{try{r.release();}catch(Exception ignored){}}
+                runOnUiThread(()->{if(!isDestroyed())done.accept(result);});
+            }
         });
     }
     boolean keyboardVisible;
     public void onCreate(Bundle state){
         super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
         width=getResources().getConfiguration().screenWidthDp;height=getResources().getConfiguration().screenHeightDp;
+        landscape=getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        if(landscape)getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         root=new FrameLayout(this);root.setBackgroundColor(BG);
         if(Build.VERSION.SDK_INT>=30){
             getWindow().setDecorFitsSystemWindows(false);
@@ -133,6 +143,7 @@ public class Player extends Activity {
                 boolean visible=in.isVisible(WindowInsets.Type.ime());
                 if(visible!=keyboardVisible){keyboardVisible=visible;v.requestLayout();}
                 Insets i=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+                if(flow!=null)i=in.getInsets(WindowInsets.Type.displayCutout());
                 v.setPadding(i.left,i.top,i.right,i.bottom);return in;});
         }
         setContentView(root);
@@ -154,12 +165,30 @@ public class Player extends Activity {
             page=state.getInt("page");previous=state.getInt("previous");origin=state.getInt("origin");
             albumKey=state.getString("album","");query=state.getString("q","");
             artistKey=state.getString("artist","");artistOrigin=state.getInt("artistOrigin",ARTISTS);
+            if(landscape)centeredAlbum=state.getString("centeredAlbum");
         }
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,()->goBack());
         draw();bindService(new Intent(this,Playback.class),connection,BIND_AUTO_CREATE);
     }
     public void onBackPressed(){goBack();}
+    void immersive(){
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController controller=getWindow().getInsetsController();
+            if(controller==null)return;
+            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());
+        }else{
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|
+                View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+    }
+    public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused&&flow!=null)immersive();
+    }
     void goBack(){
+        if(flow!=null){moveTaskToBack(true);return;}
         if(page==NOW||page==WIFI){page=previous;draw();}
         else if(page==DETAIL){page=origin;showKeyboard=false;draw();}
         else if(page==ARTIST){page=artistOrigin;showKeyboard=false;draw();}
@@ -170,6 +199,7 @@ public class Player extends Activity {
         b.putInt("page",page);b.putInt("previous",previous);b.putInt("origin",origin);
         b.putString("album",albumKey);b.putString("q",query);super.onSaveInstanceState(b);
         b.putString("artist",artistKey);b.putInt("artistOrigin",artistOrigin);
+        b.putString("centeredAlbum",centeredAlbum);
     }
     void go(int dest){
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(),0);
@@ -286,10 +316,18 @@ public class Player extends Activity {
         syncBar.setContentDescription(label);
     }
     void draw(){
+        flow=null;
         layout.removeAllViews();miniPlay=null;mini=null;bigPlay=null;progress=null;list=null;wifiState=null;search=null;dragging=false;
         if(loaded&&((page==DETAIL&&!groups.containsKey(albumKey))||(page==NOW&&!music())))page=ALBUMS;
         if(loaded&&page==ARTIST&&!artists.containsKey(artistKey))page=ARTISTS;
         if(syncPanel==null)makeTransferPanel();
+        if(landscape&&allowed()&&!loaded)return;
+        if(landscape&&music()&&!groups.isEmpty()){
+            flow=new AlbumFlow(this);
+            layout.addView(flow,FULL,FULL);
+            immersive();root.requestApplyInsets();
+            return;
+        }
         add(layout,syncPanel,0);showTransfer();
         body=box(false);stretch(layout,body);
         if(page==WIFI){wifiPage();return;}
