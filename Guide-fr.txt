@@ -4,6 +4,8 @@ Albums
 Touchez une pochette pour voir les morceaux. Le triangle rose en haut à droite lance la lecture de tout l’album.
 
 Pochettes en plein écran
+Dans la barre grise en bas, touchez à gauche du titre pour revenir au morceau précédent ou à droite pour passer au morceau suivant.
+
 Tournez le téléphone à l’horizontale avec la rotation automatique activée. Faites glisser les pochettes vers la gauche ou la droite. Touchez un autre album pour l’écouter depuis le premier morceau. Le titre en cours apparaît en bas. Touchez la pochette de l’album en cours pour mettre en pause ou reprendre la lecture. Un symbole apparaît brièvement sur la pochette. Redressez le téléphone pour retrouver les commandes.
 
 Artistes
