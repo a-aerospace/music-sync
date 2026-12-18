@@ -77,7 +77,7 @@ partial class MusicSync {
                 if(paths.Equals(path,root)||path.StartsWith(root+"\\",StringComparison.OrdinalIgnoreCase)||
                     root.StartsWith(path+"\\",StringComparison.OrdinalIgnoreCase))return true;
             }
-            return paths.Equals(path,Path.Combine(home,"extra-tracks.txt"));
+            return paths.Equals(path,Path.Combine(home,"extra-tracks.txt"))||paths.Equals(path,Path.Combine(home,"include-mp3"));
         }
         void OnChange(object sender,FileSystemEventArgs e){
             var moved=e as RenamedEventArgs;
@@ -103,6 +103,7 @@ partial class MusicSync {
                 try{
                     Watch(music,"*",true);
                     Watch(home,"extra-tracks.txt",false);
+                    Watch(home,"include-mp3",false);
                 }catch(IOException){reconnect=true;}
                 catch(UnauthorizedAccessException){reconnect=true;}
                 catch(ArgumentException){reconnect=true;}

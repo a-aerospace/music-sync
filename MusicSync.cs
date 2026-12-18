@@ -54,8 +54,13 @@ partial class MusicSync {
             foreach(string file in Directory.EnumerateFiles(root,"*.m4a",SearchOption.AllDirectories))
                 if((monitor!=null ? monitor.Eligible(file,false,out id) : (DateTime.UtcNow-File.GetLastWriteTimeUtc(file)).TotalSeconds>10 && Purchased(file,out id)) && seen.Add(id)) yield return file;
         }
-        // Additional non-store tracks are opt-in and restricted to Artist/Album/File in iTunes Music.
+        // Keep MP3 access confined to the local iTunes library.
         string list=Path.Combine(home,"extra-tracks.txt");
+        if(source==null && File.Exists(Path.Combine(home,"include-mp3"))){
+            foreach(string file in Mp3Files(new DirectoryInfo(Roots()[0])))
+                if(monitor!=null?monitor.Eligible(file,true,out id):File.GetLastWriteTimeUtc(file)<DateTime.UtcNow.AddSeconds(-10))yield return file;
+            yield break;
+        }
         if(source==null && File.Exists(list)){
             string root=Path.Combine(music,@"iTunes\iTunes Media\Music");
             var extras=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -72,6 +77,14 @@ partial class MusicSync {
                 if(valid && File.Exists(file) && extras.Add(file) && (monitor!=null?monitor.Eligible(file,true,out id):(DateTime.UtcNow-File.GetLastWriteTimeUtc(file)).TotalSeconds>10))yield return file;
             }
         }
+    }
+    static IEnumerable<string> Mp3Files(DirectoryInfo dir){
+        if(!dir.Exists || (dir.Attributes&FileAttributes.ReparsePoint)!=0)yield break;
+        foreach(var file in dir.EnumerateFiles("*.mp3"))
+            if(file.Extension.Equals(".mp3",StringComparison.OrdinalIgnoreCase)&&(file.Attributes&FileAttributes.ReparsePoint)==0)
+                yield return file.FullName;
+        foreach(var child in dir.EnumerateDirectories())
+            foreach(string path in Mp3Files(child))yield return path;
     }
     [DllImport("MusicUsb.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
     static extern int ConnectPhone(string path,out IntPtr session);
@@ -205,6 +218,16 @@ partial class MusicSync {
             icon=new NotifyIcon {Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),Text="Music Sync",Visible=true};
             var menu=new ContextMenuStrip();
             UpdateMenu(menu);
+            string mp3Flag=Path.Combine(home,"include-mp3");
+            var mp3=new ToolStripMenuItem("Sync all iTunes MP3s"){Checked=File.Exists(mp3Flag)};
+            mp3.Click+=delegate{
+                try{
+                    if(mp3.Checked)File.Delete(mp3Flag);else File.WriteAllText(mp3Flag,"");
+                    mp3.Checked=File.Exists(mp3Flag);
+                }catch(IOException){Report("Could not change MP3 setting");}
+                catch(UnauthorizedAccessException){mp3.Checked=File.Exists(mp3Flag);}
+            };
+            menu.Items.Add(mp3);
             menu.Items.Add("Status",null,delegate { MessageBox.Show("Library: "+MonitorStatus()+"\nWi-Fi: "+wifiStatus+"\nUSB: "+status,"Music Sync"); });
             menu.Items.Add("Pair or disconnect Wi-Fi",null,delegate { Pair(); });
             menu.Items.Add("Pair USB phone",null,delegate { PairUsb(true); });
