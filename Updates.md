@@ -1,6 +1,12 @@
 # Updating Music Sync
 
-## Android through Google Play
+## Android through GitHub
+
+Install MusicSyncPlayer.apk once from the newest Android release, then open it. Checks run about daily on unmetered networks. Open Wi-Fi and select Vérifier les mises à jour to check immediately on any network. On Android 13 or later, use Activer les avis de mise à jour for background alerts. In-app prompts work without notification permission.
+
+To publish, increase versionCode and versionName in Player/AndroidManifest.xml and run Player/Build.ps1. Use the GitHub plugin to commit source to main. From that source revision, put the signed MusicSyncPlayer.apk and channel.json at the root of the android-dist branch. Include numeric versionCode and lowercase sha256 in channel.json. Preserve the branch history and bring the current workflow forward. The Android workflow checks the package, certificate, version and digest before publishing android-<versionCode>. Leave the Windows release marked latest. Never upload signing material.
+
+## Optional separate Google Play build
 
 Use PowerShell 7.4 or later with the SDK layout in README.md. Save Google's [bundletool 1.18.3](https://github.com/google/bundletool/releases/tag/1.18.3) as .android-build/bundletool.jar. Run `pwsh -File Player/Build.ps1 -Play`. The script checks the tool hash and signs and validates MusicSyncPlayer.aab. Keep .android-build/play-upload.p12 and play-upload.dpapi private. The latter requires the same Windows account and machine. Back up the upload key and its password separately in secure storage. On a new machine recover the password from the original account and protect it again with Windows DPAPI before rebuilding. Never commit these files.
 

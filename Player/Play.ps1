@@ -1,7 +1,9 @@
 # Invoked by Build.ps1 -Play after dex compilation
 $bundle="$tools\bundletool.jar"
 if((Get-FileHash $bundle).Hash -ne 'A099CFA1543F55593BC2ED16A70A7C67FE54B1747BB7301F37FDFD6D91028E29'){throw 'Expected bundletool 1.18.3'}
-Invoke-BuildTool "$bin\aapt2.exe" link --proto-format --rename-manifest-package ca.musicsync.player.play --version-code 8 --version-name 0.6 --replace-version -I $jar -o build\base.zip --manifest AndroidManifest.xml build\res.zip
+New-Item -ItemType Directory -Force build\play | Out-Null
+Get-Content AndroidManifest.xml | Where-Object {$_ -notmatch 'REQUEST_INSTALL_PACKAGES|\.UpdateFile"|\.Updates"'} | Set-Content build\play\AndroidManifest.xml
+Invoke-BuildTool "$bin\aapt2.exe" link --proto-format --rename-manifest-package ca.musicsync.player.play --version-code 9 --version-name 0.7 --replace-version -I $jar -o build\base.zip --manifest build\play\AndroidManifest.xml build\res.zip
 $dir=New-Item -ItemType Directory "build\module-$([guid]::NewGuid())"
 try {
     Expand-Archive build\base.zip $dir

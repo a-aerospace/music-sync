@@ -166,6 +166,7 @@ public class Player extends Activity {
     void access(){requestPermissions(new String[]{permission},1);}
     public void onRequestPermissionsResult(int req,String[] p,int[] results){
         super.onRequestPermissionsResult(req,p,results);
+        if(req==33){draw();return;}
         if(req==2&&Wireless.permissions(this))sync();
         if((!allowed()&&!shouldShowRequestPermissionRationale(permission))||
             (req==2&&!Wireless.permissions(this)&&Build.VERSION.SDK_INT<29&&!shouldShowRequestPermissionRationale("android.permission.WRITE_EXTERNAL_STORAGE"))){
@@ -175,13 +176,38 @@ public class Player extends Activity {
         }
         load();
     }
+    AlertDialog updateDialog;
+    boolean waitingForInstall;
+    void updatePrompt(String title,String description,String primary,Runnable next,String secondary,Runnable cancel){
+        if(isFinishing()||isDestroyed()||Wireless.screen!=this)return;
+        if(updateDialog!=null)updateDialog.dismiss();
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout panel=box(false);panel.setBackgroundColor(BG);pad(panel,20,20);scroll.addView(panel);
+        TextView heading=text(title,26,WHITE,true);
+        if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+        add(panel,heading,0);
+        add(panel,text(description,20,WHITE,false),14);
+        AlertDialog dialog=new AlertDialog.Builder(this).setView(scroll).create();
+        TextView yes=button(primary,()->{dialog.dismiss();next.run();});
+        yes.setTextSize(21);yes.setMinHeight(dp(64));add(panel,yes,22);
+        if(secondary!=null){
+            TextView no=button(secondary,dialog::cancel);
+            no.setTextSize(20);no.setTextColor(WHITE);no.setBackground(shape(PANEL,15));add(panel,no,12);
+        }
+        dialog.setOnCancelListener(d->cancel.run());
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnDismissListener(d->{if(updateDialog==dialog)updateDialog=null;});
+        updateDialog=dialog;dialog.show();
+    }
     protected void onResume(){
         super.onResume();load();Wireless.screen=this;wifiLabel();showTransfer();
+        Updates.resume(this);
         if(Wireless.paired(this)){Wireless.schedule(this);WifiListener.ensure(this);Wireless.start(this,false,null);}
         handler.post(ticker);
     }
     protected void onPause(){handler.removeCallbacks(ticker);if(Wireless.screen==this)Wireless.screen=null;super.onPause();}
     protected void onDestroy(){
+        if(updateDialog!=null)updateDialog.dismiss();
         generation++;handler.removeCallbacksAndMessages(null);
         if(observing)getContentResolver().unregisterContentObserver(observer);
         if(service!=null)service.changed=null;
@@ -508,6 +534,11 @@ public class Player extends Activity {
             .setMessage("Arrêter la synchronisation Wi-Fi ? Les morceaux resteront sur ce téléphone.")
             .setPositiveButton("Dissocier",(d,w)->Wireless.disconnect(this)).setNegativeButton("Annuler",null).show());
         add(box,disconnect,10);wifiLabel();
+        if(Updates.enabled(this)){
+            add(box,button("Vérifier les mises à jour",()->Updates.check(this,true)),24);
+            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
+                add(box,button("Activer les avis de mise à jour",()->requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},33)),12);
+        }
     }
     void wifiLabel(){
         if(wifiState==null)return;

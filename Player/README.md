@@ -4,7 +4,7 @@ Install MusicSyncPlayer.apk on an Android 8 or newer phone. Open Music Sync and 
 
 The player is in French. See ../Guide-fr.txt for album browsing, song search and playback controls. Use the phone volume buttons for volume. The app remembers the last selected song. It follows Android font size and displays embedded artwork. Newly indexed songs are picked up automatically. Android schedules periodic checks and the player checks on resume. The phone verifies each new download before publishing it.
 
-This is a locally signed test build. The key is kept outside the source folder in .android-build/player-test.jks. Keep it for test updates. Use a separate private signing key for public distribution.
+This APK uses the original local test signing key for compatibility with existing phones. Keep .android-build/player-test.jks private and backed up. See [updates](../Updates.md) for publishing. Never upload the keystore.
 
 To rebuild on this PC, run Player/Build.ps1 with PowerShell 7. It uses the local Microsoft JDK 17, Android API 36 platform and Windows build tools 36 in .android-build. The Java source uses the native Android APIs without third-party runtime libraries.
 
