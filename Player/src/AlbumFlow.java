@@ -10,6 +10,8 @@ import android.view.*;
 import android.view.accessibility.*;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.TextView;
+import android.widget.LinearLayout;
+import android.widget.ImageButton;
 import java.util.*;
 
 // Only the nearby covers are drawn. The same projection drives touch hit testing.
@@ -24,6 +26,7 @@ final class AlbumFlow extends View {
     final RectF square=new RectF(0,0,512,512);
     final Bitmap fallback;
     final TextView title;
+    final LinearLayout bar;
     final Drawable playMark,pauseMark;
     Drawable feedback;
     int feedbackIndex;
@@ -44,8 +47,13 @@ final class AlbumFlow extends View {
         title.setSingleLine(true);title.setGravity(Gravity.CENTER);
         title.setEllipsize(TextUtils.TruncateAt.MARQUEE);title.setSelected(true);
         title.setMarqueeRepeatLimit(-1);
-        title.setBackgroundColor(0xe617171b);p.pad(title,18,5);
+        p.pad(title,4,5);
         title.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        bar=p.box(true);
+        bar.setBackgroundColor(0xe617171b);
+        addTrackButton(-1);
+        p.stretch(bar,title);
+        addTrackButton(1);
         playMark=p.getDrawable(R.drawable.play).mutate();
         pauseMark=p.getDrawable(R.drawable.pause).mutate();
         albums=new ArrayList<>(p.groups.values());
@@ -82,10 +90,20 @@ final class AlbumFlow extends View {
         return service!=null&&service.foreground&&service.current!=null
             &&first(index).key.equals(service.current.key);
     }
+    void addTrackButton(int direction){
+        ImageButton button=host.icon(R.drawable.next,direction<0?"Morceau précédent":"Morceau suivant",
+            22,0,Player.WHITE,0,()->{
+                if(host.service!=null&&host.flow==this)host.service.step(direction);
+            });
+        if(direction<0)button.setScaleX(-1);
+        // Keep the glyph 22 dp wide inside a full-height target.
+        host.pad(button,25,0);
+        bar.addView(button,new LinearLayout.LayoutParams(host.dp(72),Player.FULL));
+    }
     void playbackChanged(){
         Playback service=host.service;
         boolean active=service.playing||service.loading;
-        title.setVisibility(service.foreground?VISIBLE:GONE);
+        bar.setVisibility(service.foreground?VISIBLE:GONE);
         if(service.foreground&&!TextUtils.equals(title.getText(),service.current.title))
             title.setText(service.current.title);
         if(service.error!=null){feedback=null;invalidate();}

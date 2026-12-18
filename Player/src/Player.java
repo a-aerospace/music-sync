@@ -329,7 +329,7 @@ public class Player extends Activity {
             flow=new AlbumFlow(this);
             FrameLayout stage=new FrameLayout(this);
             stage.addView(flow,FULL,FULL);
-            stage.addView(flow.title,new FrameLayout.LayoutParams(FULL,WRAP,Gravity.BOTTOM));
+            stage.addView(flow.bar,new FrameLayout.LayoutParams(FULL,WRAP,Gravity.BOTTOM));
             layout.addView(stage,FULL,FULL);
             immersive();root.requestApplyInsets();
             return;
