@@ -47,9 +47,9 @@ public class Playback extends Service {
             .setOnAudioFocusChangeListener(change->{if(change<0)pause();}).build();
         session=new MediaSession(this,"Music Sync");
         session.setCallback(new MediaSession.Callback(){
-            public void onPlay(){if(!playing)toggle();}
+            public void onPlay(){resumeSong();}
             public void onPause(){pause();}
-            public void onStop(){pause();}
+            public void onStop(){stopPlayback();}
             public void onSkipToNext(){step(1);}
             public void onSkipToPrevious(){step(-1);}
         });
@@ -64,7 +64,7 @@ public class Playback extends Service {
     void library(List<Song> list){
         songs=list;
         if(!playing && !loading && index()<0){
-            release();
+            if(foreground)stopPlayback();else release();
             current=null;albumOnly=null;
             String last=getSharedPreferences("player",0).getString("song","");
             for(Song s:list)if(s.uri.toString().equals(last))current=s;
@@ -82,6 +82,10 @@ public class Playback extends Service {
     }
     void toggle(){
         if(playing||loading){pause();return;}
+        resumeSong();
+    }
+    void resumeSong(){
+        if(playing||loading)return;
         if(current==null)return;
         if(!ready){startSong(current);return;}
         if(begin())startAudio();
@@ -93,7 +97,9 @@ public class Playback extends Service {
         session.setActive(true);
         update();
         if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){
-            error="Audio indisponible. Réessayez.";pause();return false;
+            error="Audio indisponible. Réessayez.";
+            if(ready)update();else stopPlayback();
+            return false;
         }
         return true;
     }
@@ -112,7 +118,7 @@ public class Playback extends Service {
             if(player!=p)return;
             int i=index();
             if(i>=0 && i+1<songs.size() && (albumOnly==null||albumOnly.equals(songs.get(i+1).key)))step(1);
-            else {release();pause();}
+            else stopPlayback();
         });
         player.setOnErrorListener((p,a,b)->{if(player==p)failed();return true;});
         try {player.setDataSource(this,song.uri);player.prepareAsync();}
@@ -122,17 +128,26 @@ public class Playback extends Service {
         try{player.start();loading=false;playing=true;update();}
         catch(IllegalStateException e){failed();}
     }
-    void failed(){error="Lecture impossible. Choisissez un autre morceau.";release();pause();}
+    void failed(){error="Lecture impossible. Choisissez un autre morceau.";stopPlayback();}
     void release(){
         if(player!=null){player.release();player=null;}
         loading=ready=playing=false;
     }
     void pause(){
+        if(!playing&&!loading)return;
         if(loading)release();
         if(playing){player.pause();playing=false;}
         audio.abandonAudioFocusRequest(focus);
+        // Keep the active session and the prepared player so Play resumes in place.
         update();
+    }
+    void stopPlayback(){
+        release();
+        audio.abandonAudioFocusRequest(focus);
+        session.setPlaybackState(new PlaybackState.Builder().setState(PlaybackState.STATE_STOPPED,0,0).build());
+        session.setActive(false);
         if(foreground){stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;stopSelf();}
+        if(changed!=null)changed.run();
     }
     Notification.Action action(String command,int icon){
         Intent i=new Intent(this,Playback.class).setAction(command);
@@ -144,22 +159,28 @@ public class Playback extends Service {
         session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,current.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST,current.artist).putString(MediaMetadata.METADATA_KEY_ALBUM,current.album).build());
         session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_PLAY|
-            PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+            PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS)
             .setState(loading?PlaybackState.STATE_BUFFERING:playing?PlaybackState.STATE_PLAYING:PlaybackState.STATE_PAUSED,
                 ready?player.getCurrentPosition():0,playing?1:0).build());
         if(!foreground)return;
+        boolean active=playing||loading;
         Notification n=new Notification.Builder(this,"player").setSmallIcon(android.R.drawable.ic_media_play)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
             .setContentTitle(current.title).setContentText(current.artist)
             .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,Player.class),PendingIntent.FLAG_IMMUTABLE))
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2))
             .addAction(action("Précédent",android.R.drawable.ic_media_previous))
-            .addAction(action("Pause",android.R.drawable.ic_media_pause))
-            .addAction(action("Suivant",android.R.drawable.ic_media_next)).setOnlyAlertOnce(true).build();
+            .addAction(active?action("Pause",android.R.drawable.ic_media_pause):action("Lecture",android.R.drawable.ic_media_play))
+            .addAction(action("Suivant",android.R.drawable.ic_media_next))
+            .addAction(action("Arrêter",android.R.drawable.ic_menu_close_clear_cancel))
+            .setOnlyAlertOnce(true).build();
         startForeground(1,n);
     }
     public int onStartCommand(Intent i,int flags,int id){
         String cmd=i==null?null:i.getAction();
         if("Pause".equals(cmd))pause();
+        if("Lecture".equals(cmd))resumeSong();
+        if("Arrêter".equals(cmd))stopPlayback();
         if("Suivant".equals(cmd))step(1);
         if("Précédent".equals(cmd))step(-1);
         return START_NOT_STICKY;
