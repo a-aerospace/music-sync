@@ -11,7 +11,11 @@ using Microsoft.Win32;
 
 partial class MusicSync {
     const string api="https://api.github.com/repos/a-aerospace/music-sync/releases/";
+#if UPDATE_TEST
+    static readonly string startup=@"Software\MusicSyncTest-"+Guid.NewGuid();
+#else
     const string startup=@"Software\Microsoft\Windows\CurrentVersion\Run";
+#endif
     static string credential=Path.Combine(home,"github.dpapi");
     static volatile string updateStatus="Automatic updates off";
     static int checking;
@@ -21,6 +25,7 @@ partial class MusicSync {
     class Release { public string tag_name {get;set;} public Asset[] assets {get;set;} }
     class Asset { public long id {get;set;} public string name {get;set;} public string digest {get;set;} }
     static byte[] Download(string path,string token,bool binary) {
+        ServicePointManager.SecurityProtocol=SecurityProtocolType.SystemDefault;
         Uri url=new Uri(api+path);
         for(int i=0;i<3;i++){
             var req=(HttpWebRequest)WebRequest.Create(url);
@@ -96,8 +101,13 @@ partial class MusicSync {
                 }
                 updateStatus=v+" ready for next sign-in";
             }
-        }catch(WebException){updateStatus="GitHub unreachable or token rejected";}
+        }
+#if UPDATE_TEST
+        catch(Exception e){updateStatus=e.GetType().Name+" "+e.Message;}
+#else
+        catch(WebException){updateStatus="GitHub unreachable or token rejected";}
         catch(Exception){updateStatus="Update failed verification or installation";}
+#endif
         finally{
             if(dir!=null)try{Directory.Delete(dir,true);}catch{}
             if(!File.Exists(credential))updateStatus="Automatic updates off";

@@ -45,4 +45,15 @@ jobs:
           version=$(tr -d '\r\n' < windows.version)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY"; then exit 0; fi
-          gh release create "v$version" dist/MusicSync.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Music Sync for Windows v$version" --notes "Extract MusicSync.zip and run MusicSync.exe. Android updates are distributed separately through Google Play internal testing."
+          gh release create "v$version" dist/MusicSync.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Music Sync for Windows v$version" --notes "For the first upgrade, exit Music Sync, extract MusicSync.zip and run MusicSync.exe. Enable automatic checks in the Updates tray menu with a read-only repository token. Updates take effect at the next Windows sign-in. Windows only."
+  verify:
+    needs: publish
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test automatic upgrade from the live private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./TestLiveUpdate.ps1
