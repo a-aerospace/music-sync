@@ -16,11 +16,12 @@ import javax.crypto.spec.SecretKeySpec;
 public final class WifiListener extends Service {
     static final String CHANNEL="instant-sync";
     static final int PORT=43829;
+    static volatile boolean listening;
     static boolean enabled(Context c){
         return Wireless.paired(c)&&Wireless.permissions(c)&&Wireless.prefs(c).getBoolean("instant",true);
     }
     static void ensure(Context c){
-        if(!enabled(c))return;
+        if(listening||!enabled(c))return;
         try{c.startForegroundService(new Intent(c,WifiListener.class));}
         catch(RuntimeException ex){android.util.Log.w("MusicSync","Listener launch deferred",ex);}
     }
@@ -36,14 +37,20 @@ public final class WifiListener extends Service {
     boolean registered;
     final LinkedHashSet<String> seen=new LinkedHashSet<>();
     public IBinder onBind(Intent i){return null;}
-    public int onStartCommand(Intent i,int flags,int id){
-        NotificationManager nm=getSystemService(NotificationManager.class);
+    static void createChannel(Context c){
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
         NotificationChannel channel=new NotificationChannel(CHANNEL,"Synchronisation Wi-Fi",NotificationManager.IMPORTANCE_LOW);
         channel.setSound(null,null);channel.enableVibration(false);channel.setShowBadge(false);
+        channel.setDescription("Masquer cette notification ne désactive pas la synchronisation.");
         nm.createNotificationChannel(channel);
+    }
+    public int onStartCommand(Intent i,int flags,int id){
+        createChannel(this);
         Notification n=new Notification.Builder(this,CHANNEL)
             .setSmallIcon(R.drawable.notification_note).setContentTitle("Music Sync")
-            .setContentText("Synchronisation Wi-Fi activée")
+            .setContentText("Synchro Wi-Fi")
+            .setVisibility(Notification.VISIBILITY_SECRET)
+            .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,Player.class),PendingIntent.FLAG_IMMUTABLE)).build();
         if(Build.VERSION.SDK_INT>=29)startForeground(2,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
@@ -53,7 +60,7 @@ public final class WifiListener extends Service {
             cm=getSystemService(ConnectivityManager.class);
             NetworkRequest request=new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build();
-            cm.registerNetworkCallback(request,callback,main);registered=true;
+            cm.registerNetworkCallback(request,callback,main);registered=true;listening=true;
         }
         return START_STICKY;
     }
@@ -136,6 +143,7 @@ public final class WifiListener extends Service {
         DatagramSocket old=socket;socket=null;if(old!=null)old.close();
     }
     public void onDestroy(){
+        listening=false;
         if(registered)cm.unregisterNetworkCallback(callback);
         closeSocket();super.onDestroy();
     }

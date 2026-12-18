@@ -23,7 +23,7 @@ Pendant le transfert Wi-Fi
 La barre en haut de l’écran indique le numéro du morceau en cours et le pourcentage du transfert. Seuls les nouveaux morceaux sont comptés. Si tout est déjà sur le téléphone, la barre reste masquée.
 
 Synchronisation immédiate
-Dès qu’un nouveau morceau est prêt, le PC prévient le téléphone par Wi-Fi. Vous pouvez laisser le lecteur en arrière-plan. Une notification silencieuse indique que la synchronisation est activée. Pour la désactiver, touchez le symbole Wi-Fi puis « Synchro immédiate ». Les vérifications périodiques restent actives.
+Dès qu’un nouveau morceau est prêt, le PC prévient le téléphone par Wi-Fi. Vous pouvez laisser le lecteur en arrière-plan. Pour masquer la notification sans arrêter les transferts, touchez le symbole Wi-Fi, puis « Notification de synchronisation ». Désactivez uniquement « Synchronisation Wi-Fi » dans les réglages Android. Laissez « Synchro immédiate » activée dans le lecteur.
 
 La mise en veille du téléphone peut retarder le transfert. Si nécessaire, ouvrez le lecteur et touchez le symbole Wi-Fi puis « Synchroniser ».
 
