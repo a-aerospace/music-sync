@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ca.musicsync.player" android:versionCode="27" android:versionName="0.10.4">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ca.musicsync.player" android:versionCode="28" android:versionName="0.10.5">
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
@@ -13,7 +13,7 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
-    <application android:label="Music Sync" android:theme="@style/PlayerTheme" android:icon="@drawable/music" android:allowBackup="false" android:supportsRtl="true">
+    <application android:label="Music Sync" android:theme="@style/PlayerTheme" android:icon="@mipmap/launcher" android:roundIcon="@mipmap/launcher" android:allowBackup="false" android:supportsRtl="true">
         <activity android:windowSoftInputMode="adjustResize" android:hardwareAccelerated="false" android:name=".Player" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
