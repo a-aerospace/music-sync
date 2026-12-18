@@ -24,5 +24,5 @@ Dès qu’un nouveau morceau est prêt, le PC prévient le téléphone par Wi-Fi
 La mise en veille du téléphone peut retarder le transfert. Si nécessaire, ouvrez le lecteur et touchez le symbole Wi-Fi puis « Synchroniser ».
 
 Mise à jour de Music Sync
-Lorsque « Mise à jour disponible » apparaît, touchez « Installer la mise à jour ». Si Android le demande, touchez « Ouvrir les réglages », activez « Autoriser cette source » pour Music Sync et revenez au lecteur. Confirmez avec « Installer ». Votre musique reste sur le téléphone.
+Lorsque « Mise à jour disponible » apparaît, touchez « Installer ». Si Android le demande, touchez « Réglages », activez « Autoriser cette source » pour Music Sync et revenez au lecteur. Confirmez avec « Installer ». Votre musique reste sur le téléphone.
 Choisissez « Plus tard » pour reporter le rappel à demain. Pour vérifier vous-même, touchez le symbole Wi-Fi puis « Vérifier les mises à jour ».

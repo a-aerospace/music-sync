@@ -149,8 +149,8 @@ public final class Updates extends JobService {
                 if(p.updateDialog!=null&&!manual)return;
                 nm.cancel(JOB);
                 p.updatePrompt("Mise à jour disponible",
-                    "Votre musique sera conservée.\n\nPour mettre à jour Music Sync, appuyez ci-dessous, puis sur « Installer » dans Android.",
-                    "Installer la mise à jour",()->install(p),"Plus tard",
+                    "Music Sync est prêt. Votre musique sera conservée.",
+                    "Installer",()->install(p),"Plus tard",
                     ()->prefs(c).edit().putLong("later",System.currentTimeMillis()+DAY).apply());
             }else if(nm.areNotificationsEnabled()){
                 nm.createNotificationChannel(new NotificationChannel("updates","Mises à jour",NotificationManager.IMPORTANCE_DEFAULT));
@@ -167,8 +167,8 @@ public final class Updates extends JobService {
         if(Wireless.transfer!=null){error(p,"La musique est en cours de transfert. Réessayez après la synchronisation.");return;}
         if(!p.getPackageManager().canRequestPackageInstalls()){
             p.updatePrompt("Autoriser Music Sync",
-                "Dans les réglages, activez « Autoriser cette source » pour Music Sync, puis revenez ici.",
-                "Ouvrir les réglages",()->{
+                "Activez « Autoriser cette source », puis revenez ici.",
+                "Réglages",()->{
                     try{
                         p.waitingForInstall=true;
                         p.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+APP)));
