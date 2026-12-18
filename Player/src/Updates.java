@@ -88,6 +88,7 @@ public final class Updates extends JobService {
             String host=url.getHost();
             if(!"https".equals(url.getProtocol())||!(host.equals("github.com")||host.endsWith(".githubusercontent.com")))throw new IOException();
             HttpsURLConnection conn=(HttpsURLConnection)url.openConnection();
+            conn.setUseCaches(false);
             conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(15000);conn.setReadTimeout(30000);
             conn.setRequestProperty("User-Agent","MusicSync-Android");
             try{
@@ -108,19 +109,11 @@ public final class Updates extends JobService {
     }
     static boolean refresh(Context c,boolean manual)throws Exception{
         SharedPreferences s=prefs(c);
-        long now=System.currentTimeMillis();
         File file=UpdateFile.file(c);
         int code=s.getInt("code",0);
         String digest=s.getString("sha","");
         boolean ready=valid(c,file,code,digest);
         if(!ready&&file.exists())file.delete();
-        if(!manual&&now<s.getLong("later",0))return false;
-        long age=now-s.getLong("checked",0);
-        ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
-        if(!manual&&((age>=0&&age<DAY)||cm.isActiveNetworkMetered())){
-            if(ready)offer(c,false);
-            return ready;
-        }
         ByteArrayOutputStream data=new ByteArrayOutputStream();
         try{
             get("https://raw.githubusercontent.com/"+REPO+"/android-dist/channel.json",data,4096);
@@ -132,6 +125,16 @@ public final class Updates extends JobService {
         JSONObject release=new JSONObject(data.toString("UTF-8"));
         int next=release.getInt("versionCode");
         if(next>installed(c)&&(!ready||next>code)){
+            if(!manual&&c.getSystemService(ConnectivityManager.class).isActiveNetworkMetered()){
+                ui.post(()->{
+                    Player p=Wireless.screen;
+                    if(p==null||p.updateDialog!=null||s.getLong("later",0)>System.currentTimeMillis())return;
+                    p.updatePrompt("Mise à jour disponible","Utiliser vos données mobiles pour télécharger la mise à jour ?",
+                        "Télécharger",()->check(p,true),"Plus tard",
+                        ()->s.edit().putLong("later",System.currentTimeMillis()+DAY).apply());
+                });
+                return false;
+            }
             String sha=release.getString("sha256");
             File temp=new File(c.getFilesDir(),"incoming.apk");
             try{
@@ -143,12 +146,12 @@ public final class Updates extends JobService {
                 ready=true;
             }finally{temp.delete();}
         }
-        s.edit().putLong("checked",now).apply();
         if(ready)offer(c,manual);
         return ready;
     }
     static void offer(Context c,boolean manual){
         ui.post(()->{
+            if(!manual&&System.currentTimeMillis()<prefs(c).getLong("later",0))return;
             Player p=Wireless.screen;
             NotificationManager nm=c.getSystemService(NotificationManager.class);
             if(p!=null){
