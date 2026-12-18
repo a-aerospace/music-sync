@@ -177,7 +177,8 @@ public class Player extends Activity {
         load();
     }
     AlertDialog updateDialog;
-    boolean waitingForInstall;
+    boolean waitingForInstall,opened;
+    protected void onStart(){super.onStart();opened=true;}
     void updatePrompt(String title,String description,String primary,Runnable next,String secondary,Runnable cancel){
         if(isFinishing()||isDestroyed()||Wireless.screen!=this)return;
         if(updateDialog!=null)updateDialog.dismiss();
@@ -201,7 +202,8 @@ public class Player extends Activity {
     }
     protected void onResume(){
         super.onResume();load();Wireless.screen=this;wifiLabel();showTransfer();
-        Updates.resume(this);
+        if(opened||waitingForInstall)Updates.resume(this);
+        opened=false;
         if(Wireless.paired(this)){Wireless.schedule(this);WifiListener.ensure(this);Wireless.start(this,false,null);}
         handler.post(ticker);
     }

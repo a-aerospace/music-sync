@@ -2,7 +2,7 @@
 
 ## Android through GitHub
 
-Install MusicSyncPlayer.apk once from the newest Android release, then open it. Checks run about daily on unmetered networks. Open Wi-Fi and select Vérifier les mises à jour to check immediately on any network. On Android 13 or later, use Activer les avis de mise à jour for background alerts. In-app prompts work without notification permission.
+Install MusicSyncPlayer.apk once from the newest Android release, then open it. The player checks each time it opens or returns to the foreground, plus about daily in the background on unmetered networks. Automatic downloads on metered connections require confirmation. Plus tard hides reminders for 24 hours. Open Wi-Fi and select Vérifier les mises à jour to check and download immediately on any network. On Android 13 or later, use Activer les avis de mise à jour for background alerts. In-app prompts work without notification permission.
 
 To publish, increase versionCode and versionName in Player/AndroidManifest.xml and run Player/Build.ps1. Use the GitHub plugin to commit source to main. From that source revision, put the signed MusicSyncPlayer.apk and channel.json at the root of the android-dist branch. Include numeric versionCode and lowercase sha256 in channel.json. Preserve the branch history and bring the current workflow forward. The Android workflow checks the package, certificate, version and digest before publishing android-<versionCode>. Leave the Windows release marked latest. Never upload signing material.
 
