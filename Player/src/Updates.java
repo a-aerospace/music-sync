@@ -155,7 +155,7 @@ public final class Updates extends JobService {
             if(!manual&&c.getSystemService(ConnectivityManager.class).isActiveNetworkMetered()){
                 ui.post(()->{
                     Player p=Wireless.screen;
-                    if(p==null||p.updateDialog!=null||postponed(s,false,next))return;
+                    if(p==null||p.landscape||p.updateDialog!=null||postponed(s,false,next))return;
                     p.updatePrompt("Mise à jour disponible","Utiliser vos données mobiles pour télécharger la mise à jour ?",
                         "Télécharger",()->check(p,true),"Plus tard",
                         ()->later(s,next));
@@ -183,7 +183,7 @@ public final class Updates extends JobService {
             if(postponed(s,manual,code))return;
             Player p=Wireless.screen;
             NotificationManager nm=c.getSystemService(NotificationManager.class);
-            if(p!=null){
+            if(p!=null&&!p.landscape){
                 if(p.updateDialog!=null&&!manual)return;
                 nm.cancel(JOB);
                 p.updatePrompt("Mise à jour disponible",

@@ -3,6 +3,9 @@ MUSIC SYNC – GUIDE DU LECTEUR
 Albums
 Touchez une pochette pour voir les morceaux. Le triangle rose en haut à droite lance la lecture de tout l’album.
 
+Pochettes en plein écran
+Tournez le téléphone à l’horizontale avec la rotation automatique activée. Faites glisser les pochettes vers la gauche ou la droite. Touchez une pochette, même sur le côté, pour écouter l’album depuis le premier morceau. Redressez le téléphone pour retrouver les commandes.
+
 Artistes
 Touchez un artiste pour voir ses albums, puis une pochette pour choisir un morceau.
 
