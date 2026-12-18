@@ -122,6 +122,7 @@ public class Player extends Activity {
             }catch(Exception ignored){}finally{try{r.release();}catch(Exception ignored){}}
         });
     }
+    boolean keyboardVisible;
     public void onCreate(Bundle state){
         super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
         width=getResources().getConfiguration().screenWidthDp;height=getResources().getConfiguration().screenHeightDp;
@@ -129,17 +130,26 @@ public class Player extends Activity {
         if(Build.VERSION.SDK_INT>=30){
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((v,in)->{
+                boolean visible=in.isVisible(WindowInsets.Type.ime());
+                if(visible!=keyboardVisible){keyboardVisible=visible;v.requestLayout();}
                 Insets i=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
                 v.setPadding(i.left,i.top,i.right,i.bottom);return in;});
         }
         setContentView(root);
-        layout=box(false);root.addView(layout);
-        layout.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,oldRight,ob)->{
-            if(mini==null || nav==null)return;
-            boolean typing=page==SEARCH && (b-t)<dp(height)*0.78f;
-            mini.setVisibility(typing||b-t<dp(250)?View.GONE:View.VISIBLE);
-            nav.setVisibility(typing?View.GONE:View.VISIBLE);
-        });
+        layout=new LinearLayout(this){
+            @Override protected void onMeasure(int widthSpec,int heightSpec){
+                // Hide the controls before LinearLayout allocates the list's remaining height.
+                int available=MeasureSpec.getSize(heightSpec);
+                boolean typing=page==SEARCH && (Build.VERSION.SDK_INT>=30
+                    ?keyboardVisible:available<dp(height)*0.78f);
+                if(mini!=null)mini.setVisibility(typing||available<dp(250)?GONE:VISIBLE);
+                if(nav!=null)nav.setVisibility(typing?GONE:VISIBLE);
+                super.onMeasure(widthSpec,heightSpec);
+            }
+        };
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.addView(layout);
         if(state!=null){
             page=state.getInt("page");previous=state.getInt("previous");origin=state.getInt("origin");
             albumKey=state.getString("album","");query=state.getString("q","");
