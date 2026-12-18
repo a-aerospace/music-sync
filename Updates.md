@@ -8,12 +8,13 @@ In [Play Console](https://play.google.com/console/) create the app, enable Play 
 
 The Play package ca.musicsync.player.play is separate from the development APK ca.musicsync.player. Disable the old listener to avoid two players syncing. Check playback and pairing before removing the old app. For subsequent releases increment --version-code and update --version-name in Player/Play.ps1, rebuild with the same upload key and roll out the new AAB to the same track. No Play credentials go to GitHub.
 
-## Windows through private GitHub Releases
+## Windows through public GitHub Releases
 
-Exit the old tray app before installing this version once. In Updates choose Set GitHub read token. Use a dedicated fine-grained token for only a-aerospace/music-sync with Contents read only. It grants read access to private source as well as releases, so only use this on a trusted PC. Renew it before expiry. The PC stores it with current-user DPAPI in %LOCALAPPDATA%\MusicSync\github.dpapi. Disable automatic checks to delete it and revoke it in GitHub if retiring the PC.
+Exit the old tray app and run MusicSync.exe from the extracted Windows ZIP once. Automatic checks are enabled by default. No GitHub account or token is required. The new version removes the old local credential file on startup. Revoke any dedicated token in GitHub. Toggle Automatic checks in the Updates menu to opt out.
 
 After startup and every six hours, Music Sync checks the latest stable release. Check now requests an immediate check. Reopen Updates to see the result. The updater trusts repository publishers and GitHub's SHA-256 digest. It checks the executable version and stages only the EXE and DLL under %LOCALAPPDATA%\MusicSync\versions. Sign out and back in to activate. Disabling checks leaves an already staged version scheduled. To roll back, exit the tray app, run a known good previous pair of files and disable checks. Forget phone and disable startup before removing the whole MusicSync directory.
 
 ## Publishing from the GitHub plugin
 
 Commit Windows changes first. For a new release use the GitHub plugin to update windows.version on main to a higher major.minor.patch with a commit message beginning `Release Windows v` followed by the version. The Windows workflow builds and tests on GitHub Actions and publishes MusicSync.zip with the built-in workflow token. Existing tags with releases are skipped. The initial setup commit only builds. A manual workflow dispatch on main can also publish the current version. Check the workflow result before announcing the release. Do not use the ChatGPT browser for releases.
+

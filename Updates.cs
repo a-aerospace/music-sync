@@ -16,15 +16,15 @@ partial class MusicSync {
 #else
     const string startup=@"Software\Microsoft\Windows\CurrentVersion\Run";
 #endif
-    static string credential=Path.Combine(home,"github.dpapi");
-    static volatile string updateStatus="Automatic updates off";
+    static string disabled=Path.Combine(home,"updates-off.txt");
+    static volatile string updateStatus="Automatic checks enabled";
     static int checking;
     static readonly object updateLock=new object();
     static int generation;
     static System.Threading.Timer updates;
     class Release { public string tag_name {get;set;} public Asset[] assets {get;set;} }
     class Asset { public long id {get;set;} public string name {get;set;} public string digest {get;set;} }
-    static byte[] Download(string path,string token,bool binary) {
+    static byte[] Download(string path,bool binary) {
         ServicePointManager.SecurityProtocol=SecurityProtocolType.SystemDefault;
         Uri url=new Uri(api+path);
         for(int i=0;i<3;i++){
@@ -33,7 +33,6 @@ partial class MusicSync {
             req.UserAgent="MusicSync-Windows";
             req.Timeout=req.ReadWriteTimeout=30000;
             req.Accept=binary?"application/octet-stream":"application/vnd.github+json";
-            if(i==0)req.Headers["Authorization"]="Bearer "+token;
             using(var res=(HttpWebResponse)req.GetResponse()){
                 if(res.StatusCode==HttpStatusCode.Found && binary){
                     url=new Uri(res.Headers["Location"]);
@@ -73,10 +72,9 @@ partial class MusicSync {
         int current=generation;
         string dir=null;
         try{
-            if(!File.Exists(credential))return;
+            if(File.Exists(disabled))return;
             updateStatus="Checking GitHub";
-            string token=Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(credential),null,DataProtectionScope.CurrentUser));
-            var release=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Release>(Encoding.UTF8.GetString(Download("latest",token,false)));
+            var release=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Release>(Encoding.UTF8.GetString(Download("latest",false)));
             Version v;
             if(!release.tag_name.StartsWith("v") || !Version.TryParse(release.tag_name.Substring(1),out v))throw new InvalidDataException();
             if(v.Revision<0)v=new Version(v.Major,v.Minor,Math.Max(0,v.Build),0);
@@ -89,7 +87,7 @@ partial class MusicSync {
                 string old=run.GetValue("MusicSync") as string;
                 if(old==null)return;
                 if(old!="\""+exe+"\""){
-                    var bytes=Download("assets/"+asset.id,token,true);
+                    var bytes=Download("assets/"+asset.id,true);
                     dir=Directory.CreateDirectory(Path.Combine(home,"versions",Guid.NewGuid().ToString())).FullName;
                     Unpack(bytes,asset.digest,dir,v);
                     lock(updateLock){
@@ -105,19 +103,19 @@ partial class MusicSync {
 #if UPDATE_TEST
         catch(Exception e){updateStatus=e.GetType().Name+" "+e.Message;}
 #else
-        catch(WebException){updateStatus="GitHub unreachable or token rejected";}
+        catch(WebException){updateStatus="GitHub unavailable - will retry";}
         catch(Exception){updateStatus="Update failed verification or installation";}
 #endif
         finally{
             if(dir!=null)try{Directory.Delete(dir,true);}catch{}
-            if(!File.Exists(credential))updateStatus="Automatic updates off";
+            if(File.Exists(disabled))updateStatus="Automatic updates off";
             Interlocked.Exchange(ref checking,0);
         }
     }
     static void DisableUpdates(){
         lock(updateLock){
             generation++;
-            File.Delete(credential);
+            File.WriteAllText(disabled,"off");
             updateStatus="Automatic updates off";
         }
     }
@@ -126,24 +124,26 @@ partial class MusicSync {
         menu.Items.Add(item);
         var label=item.DropDownItems.Add(updateStatus);
         label.Enabled=false;
-        item.DropDownOpening+=delegate{label.Text=updateStatus;};
-        item.DropDownItems.Add("Set GitHub read token...",null,delegate{
-            using(var f=new Form{Text="Automatic updates",ClientSize=new System.Drawing.Size(400,125),StartPosition=FormStartPosition.CenterScreen}){
-                f.Controls.Add(new Label{Left=10,Top=8,Width=380,Height=38,Text="Fine-grained GitHub token for a-aerospace/music-sync only.\nChoose read-only Contents access."});
-                var box=new TextBox{Left=10,Top=48,Width=380,UseSystemPasswordChar=true};
-                var save=new Button{Left=310,Top=85,Text="Enable",DialogResult=DialogResult.OK};
-                f.Controls.Add(box); f.Controls.Add(save); f.AcceptButton=save;
-                if(f.ShowDialog()!=DialogResult.OK || box.Text.Trim().Length==0)return;
-                lock(updateLock){
-                    generation++;
-                    File.WriteAllBytes(credential,ProtectedData.Protect(Encoding.UTF8.GetBytes(box.Text.Trim()),null,DataProtectionScope.CurrentUser));
-                }
-                ThreadPool.QueueUserWorkItem(CheckUpdates);
+        try{File.Delete(Path.Combine(home,"github.dpapi"));}catch(IOException){}catch(UnauthorizedAccessException){}
+        if(File.Exists(disabled))updateStatus="Automatic updates off";
+        var toggle=new ToolStripMenuItem("Automatic checks");
+        item.DropDownItems.Add(toggle);
+        toggle.Click+=delegate{
+            if(!File.Exists(disabled)){DisableUpdates();return;}
+            lock(updateLock){
+                generation++;
+                File.Delete(disabled);
+                updateStatus="Automatic checks enabled";
             }
-        });
-        item.DropDownItems.Add("Check now",null,delegate{ThreadPool.QueueUserWorkItem(CheckUpdates);});
-        item.DropDownItems.Add("Disable automatic checks",null,delegate{DisableUpdates();});
+            ThreadPool.QueueUserWorkItem(CheckUpdates);
+        };
+        var check=item.DropDownItems.Add("Check now",null,delegate{ThreadPool.QueueUserWorkItem(CheckUpdates);});
+        item.DropDownOpening+=delegate{
+            label.Text=updateStatus;
+            check.Enabled=toggle.Checked=!File.Exists(disabled);
+        };
         updates=new System.Threading.Timer(CheckUpdates,null,15000,21600000);
     }
 }
+
 
