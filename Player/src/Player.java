@@ -1,0 +1,534 @@
+package ca.musicsync.player;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.database.*;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.media.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.*;
+import android.text.*;
+import android.util.LruCache;
+import android.view.*;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.text.Normalizer;
+
+public class Player extends Activity {
+    static final int BG=0xff101013, RED=0xffff697e, WHITE=0xfffafafa, DIM=0xffc4c4ce, PANEL=0xff28282f;
+    static final int ALBUMS=0, SONGS=1, SEARCH=2, DETAIL=3, NOW=4, WIFI=5;
+    static final int FULL=-1, WRAP=-2;
+    static final Uri MUSIC=MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+    final String permission=Build.VERSION.SDK_INT>=33?"android.permission.READ_MEDIA_AUDIO":"android.permission.READ_EXTERNAL_STORAGE";
+    final Handler handler=new Handler(Looper.getMainLooper());
+    final ExecutorService work=Executors.newSingleThreadExecutor();
+    final LruCache<Uri,Bitmap> covers=new LruCache<Uri,Bitmap>(12*1024*1024){
+        protected int sizeOf(Uri key,Bitmap b){return b.getByteCount();}
+    };
+    final Runnable refresh=()->load();
+    final ContentObserver observer=new ContentObserver(handler){
+        public void onChange(boolean self){handler.removeCallbacks(refresh);handler.postDelayed(refresh,750);}
+    };
+    Playback service;
+    FrameLayout root;
+    LinearLayout layout,body,mini,nav;
+    int page,previous,origin,generation,width,height,columns;
+    String albumKey="",query="";
+    TextView wifiState,miniTitle,miniArtist,nowTitle,nowArtist,clock,end;
+    ImageView miniArt,nowArt;
+    ImageButton miniPlay,bigPlay;
+    SeekBar progress;
+    ListView list;
+    EditText search;
+    boolean observing,loaded,failed,dragging,showKeyboard;
+    final LinkedHashMap<String,List<Playback.Song>> groups=new LinkedHashMap<>();
+    final ServiceConnection connection=new ServiceConnection(){
+        public void onServiceConnected(ComponentName name,IBinder binder){
+            service=((Playback.Link)binder).get();service.changed=()->update();load();
+        }
+        public void onServiceDisconnected(ComponentName name){service=null;draw();}
+    };
+    int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    LinearLayout box(boolean horizontal){
+        LinearLayout l=new LinearLayout(this);
+        l.setOrientation(horizontal?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+        l.setGravity(horizontal?Gravity.CENTER_VERTICAL:Gravity.CENTER_HORIZONTAL);return l;
+    }
+    void add(LinearLayout parent,View child,int gap){
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(FULL,WRAP);p.topMargin=dp(gap);parent.addView(child,p);
+    }
+    void stretch(LinearLayout parent,View child){
+        parent.addView(child,new LinearLayout.LayoutParams(parent.getOrientation()==0?0:FULL,parent.getOrientation()==0?WRAP:0,1));
+    }
+    void pad(View v,int x,int y){v.setPadding(dp(x),dp(y),dp(x),dp(y));}
+    TextView text(String value,int size,int color,boolean bold){
+        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);
+        t.setTypeface(Typeface.DEFAULT,bold?Typeface.BOLD:Typeface.NORMAL);t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        return t;
+    }
+    TextView limited(TextView t,int lines){t.setMaxLines(lines);t.setEllipsize(TextUtils.TruncateAt.END);return t;}
+    GradientDrawable shape(int color,int radius){
+        GradientDrawable s=new GradientDrawable();s.setCornerRadius(dp(radius));s.setColor(color);return s;
+    }
+    void action(View v,String desc,int color,int radius,Runnable run){
+        v.setContentDescription(desc);v.setFocusable(true);
+        v.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x50ffffff),shape(color,radius),null));
+        v.setOnClickListener(x->run.run());
+    }
+    ImageButton icon(int res,String desc,int size,int inset,int tint,int bg,Runnable run){
+        ImageButton v=new ImageButton(this);v.setImageResource(res);v.setColorFilter(tint);
+        v.setScaleType(ImageView.ScaleType.FIT_CENTER);pad(v,inset,inset);v.setMinimumHeight(dp(size));v.setMinimumWidth(dp(size));
+        action(v,desc,bg,size,run);v.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));return v;
+    }
+    TextView button(String label,Runnable run){
+        TextView t=text(label,18,BG,true);t.setGravity(Gravity.CENTER);pad(t,12,12);t.setMinHeight(dp(56));
+        action(t,label,RED,15,run);return t;
+    }
+    ImageView art(int size){
+        ImageView a=new ImageView(this);a.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        a.setBackground(shape(0xff303039,size<70?8:15));a.setClipToOutline(true);
+        a.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        a.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));return a;
+    }
+    void cover(ImageView view,Playback.Song s){
+        Uri uri=s.uri;
+        if(uri.equals(view.getTag()))return;
+        view.setTag(uri);Bitmap cached=covers.get(uri);
+        if(cached!=null){view.setImageBitmap(cached);return;}
+        view.setImageResource(R.drawable.music);
+        work.execute(()->{
+            MediaMetadataRetriever r=new MediaMetadataRetriever();
+            try{
+                Bitmap image=covers.get(uri);
+                if(image==null){
+                    r.setDataSource(this,uri);byte[] bytes=r.getEmbeddedPicture();if(bytes==null)return;
+                    BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
+                    BitmapFactory.decodeByteArray(bytes,0,bytes.length,o);
+                    o.inJustDecodeBounds=false;o.inSampleSize=1;
+                    while(Math.max(o.outHeight,o.outWidth)/o.inSampleSize>900)o.inSampleSize*=2;
+                    image=BitmapFactory.decodeByteArray(bytes,0,bytes.length,o);
+                    if(image!=null)covers.put(uri,image);
+                }
+                Bitmap result=image;
+                if(result!=null)runOnUiThread(()->{if(!isDestroyed()&&uri.equals(view.getTag()))view.setImageBitmap(result);});
+            }catch(Exception ignored){}finally{try{r.release();}catch(Exception ignored){}}
+        });
+    }
+    public void onCreate(Bundle state){
+        super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        width=getResources().getConfiguration().screenWidthDp;height=getResources().getConfiguration().screenHeightDp;
+        root=new FrameLayout(this);root.setBackgroundColor(BG);
+        if(Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v,in)->{
+                Insets i=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+                v.setPadding(i.left,i.top,i.right,i.bottom);return in;});
+        }
+        setContentView(root);
+        layout=box(false);root.addView(layout);
+        layout.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,oldRight,ob)->{
+            if(mini==null || nav==null)return;
+            boolean typing=page==SEARCH && (b-t)<dp(height)*0.78f;
+            mini.setVisibility(typing||b-t<dp(250)?View.GONE:View.VISIBLE);
+            nav.setVisibility(typing?View.GONE:View.VISIBLE);
+        });
+        if(state!=null){
+            page=state.getInt("page");previous=state.getInt("previous");origin=state.getInt("origin");
+            albumKey=state.getString("album","");query=state.getString("q","");
+        }
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,()->goBack());
+        draw();bindService(new Intent(this,Playback.class),connection,BIND_AUTO_CREATE);
+    }
+    public void onBackPressed(){goBack();}
+    void goBack(){
+        if(page==NOW||page==WIFI){page=previous;draw();}
+        else if(page==DETAIL)go(origin);
+        else if(page!=ALBUMS)go(ALBUMS);
+        else finish();
+    }
+    protected void onSaveInstanceState(Bundle b){
+        b.putInt("page",page);b.putInt("previous",previous);b.putInt("origin",origin);
+        b.putString("album",albumKey);b.putString("q",query);super.onSaveInstanceState(b);
+    }
+    void go(int dest){
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(),0);
+        if(dest==NOW||dest==WIFI)previous=page;
+        if(dest==DETAIL && page!=NOW)origin=page;
+        showKeyboard=dest==SEARCH;
+        page=dest;draw();
+    }
+    boolean allowed(){return checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;}
+    void access(){requestPermissions(new String[]{permission},1);}
+    public void onRequestPermissionsResult(int req,String[] p,int[] results){
+        super.onRequestPermissionsResult(req,p,results);
+        if(req==2&&Wireless.permissions(this))sync();
+        if((!allowed()&&!shouldShowRequestPermissionRationale(permission))||
+            (req==2&&!Wireless.permissions(this)&&Build.VERSION.SDK_INT<29&&!shouldShowRequestPermissionRationale("android.permission.WRITE_EXTERNAL_STORAGE"))){
+            new AlertDialog.Builder(this).setMessage("Dans les autorisations, activez l’accès à la musique et au stockage.")
+                .setPositiveButton("Réglages",(d,w)->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))))
+                .setNegativeButton("Annuler",null).show();
+        }
+        load();
+    }
+    protected void onResume(){
+        super.onResume();load();Wireless.screen=this;wifiLabel();showTransfer();
+        if(Wireless.paired(this)){Wireless.schedule(this);WifiListener.ensure(this);Wireless.start(this,false,null);}
+        handler.post(ticker);
+    }
+    protected void onPause(){handler.removeCallbacks(ticker);if(Wireless.screen==this)Wireless.screen=null;super.onPause();}
+    protected void onDestroy(){
+        generation++;handler.removeCallbacksAndMessages(null);
+        if(observing)getContentResolver().unregisterContentObserver(observer);
+        if(service!=null)service.changed=null;
+        unbindService(connection);work.shutdownNow();super.onDestroy();
+    }
+    String clean(String s,String fallback){return s==null||s.trim().isEmpty()||"<unknown>".equals(s)?fallback:s;}
+    void load(){
+        if(service==null||isDestroyed())return;
+        int ticket=++generation;
+        if(!allowed()){draw();return;}
+        if(!observing){getContentResolver().registerContentObserver(MUSIC,true,observer);observing=true;}
+        work.execute(()->{
+            ArrayList<Playback.Song> found=new ArrayList<>();boolean bad=false;
+            String selection=Build.VERSION.SDK_INT>=29?"relative_path LIKE 'Music/%'":"_data LIKE '%/Music/%'";
+            try(Cursor c=getContentResolver().query(MUSIC,new String[]{"_id","title","artist","album","_display_name","album_id","track","duration"},
+                    selection,null,"album COLLATE NOCASE, album_id, track, title COLLATE NOCASE")){
+                if(c==null)bad=true;
+                else while(c.moveToNext()){
+                    String file=clean(c.getString(4),"Morceau").replaceFirst("[.][^.]+$","");
+                    found.add(new Playback.Song(ContentUris.withAppendedId(MUSIC,c.getLong(0)),
+                        clean(c.getString(1),file),clean(c.getString(2),"Artiste inconnu"),clean(c.getString(3),"Album inconnu"),
+                        c.getString(5),c.getInt(6),c.getInt(7)));
+                }
+            }catch(RuntimeException e){bad=true;}
+            final boolean problem=bad;
+            runOnUiThread(()->{if(ticket==generation && service!=null){
+                loaded=true;failed=problem;
+                if(!failed){
+                    service.library(found);groups.clear();
+                    for(Playback.Song song:found)groups.computeIfAbsent(song.key,k->new ArrayList<>()).add(song);
+                }
+                draw();
+            }});
+        });
+    }
+
+    boolean music(){return allowed()&&service!=null&&service.current!=null;}
+    LinearLayout syncPanel;
+    ProgressBar syncBar;
+    TextView syncCount,syncPercent;
+    void makeTransferPanel(){
+        syncPanel=box(false);pad(syncPanel,16,7);syncPanel.setBackgroundColor(PANEL);
+        LinearLayout row=box(true);
+        syncCount=text("",15,WHITE,true);syncPercent=text("",15,RED,true);
+        stretch(row,syncCount);row.addView(syncPercent);add(syncPanel,row,0);
+        syncBar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        syncBar.setProgressTintList(android.content.res.ColorStateList.valueOf(RED));
+        syncBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff595966));
+        syncBar.setMax(100);syncPanel.addView(syncBar,FULL,dp(14));
+    }
+    void showTransfer(){
+        Wireless.Transfer t=Wireless.transfer;
+        syncPanel.setVisibility(t==null?View.GONE:View.VISIBLE);
+        if(t==null)return;
+        String label=t.done==t.total?"Terminé · "+t.total+" / "+t.total:"Transfert · "+(t.done+1)+" / "+t.total;
+        syncCount.setText(label);syncPercent.setText(t.percent+" %");
+        syncBar.setProgress(t.percent);
+        syncBar.setContentDescription(label);
+    }
+    void draw(){
+        layout.removeAllViews();miniPlay=null;mini=null;bigPlay=null;progress=null;list=null;wifiState=null;search=null;dragging=false;
+        if(loaded&&((page==DETAIL&&!groups.containsKey(albumKey))||(page==NOW&&!music())))page=ALBUMS;
+        if(syncPanel==null)makeTransferPanel();
+        add(layout,syncPanel,0);showTransfer();
+        body=box(false);stretch(layout,body);
+        if(page==WIFI){wifiPage();return;}
+        if(page==NOW&&music()){now();return;}
+        if(!music()||groups.isEmpty()){
+            header("Musique",false);
+            ScrollView sv=new ScrollView(this);stretch(body,sv);
+            LinearLayout empty=box(false);pad(empty,20,12);sv.addView(empty);
+            String title=!allowed()?"Votre musique":!loaded?"Chargement…":failed?"Lecture impossible":"Aucun morceau";
+            add(empty,text(title,23,WHITE,true),4);
+            add(empty,text(!allowed()?"Autorisez l’accès aux morceaux de ce téléphone.":"Ajoutez votre musique depuis votre ordinateur.",17,DIM,false),12);
+            if(!allowed())add(empty,button("Autoriser",()->access()),16);
+            else if(loaded){add(empty,button("Synchroniser par Wi-Fi",()->go(WIFI)),16);add(empty,button("Actualiser",()->load()),12);}
+            return;
+        }
+        if(page==DETAIL)detail();
+        else if(page==SEARCH)searchPage();
+        else if(page==SONGS){header("Morceaux",false);songList(service.songs,false,null);}
+        else {header("Albums",false);albums();}
+        miniPlayer();tabs();update();
+    }
+    void header(String name,boolean nested){
+        LinearLayout h=box(true);h.setPadding(dp(nested?4:16),dp(4),dp(6),dp(4));
+        if(nested)h.addView(icon(R.drawable.back,"Retour",50,12,RED,0,()->goBack()));
+        TextView t=text(name,nested?18:25,WHITE,true);stretch(h,t);
+        if(!nested)h.addView(icon(R.drawable.wifi,"Synchronisation Wi-Fi",52,11,RED,0,()->go(WIFI)));
+        add(body,h,0);
+    }
+    void tabs(){
+        nav=box(true);nav.setBackgroundColor(0xff19191e);pad(nav,2,4);
+        int[] icons={R.drawable.albums,R.drawable.tracks,R.drawable.search};
+        String[] labels={"Albums","Titres","Recherche"};
+        for(int i=0;i<3;i++){
+            int key=i;
+            boolean active=page==i||(page==DETAIL&&i==ALBUMS);
+            int color=active?RED:DIM;
+            LinearLayout item=box(false);pad(item,0,3);item.setMinimumHeight(dp(54));
+            ImageView image=new ImageView(this);image.setImageResource(icons[i]);image.setColorFilter(color);item.addView(image,dp(26),dp(26));
+            TextView t=text(labels[i],13,color,true);t.setGravity(Gravity.CENTER);item.addView(t);
+            action(item,labels[i],0,10,()->go(key));item.setSelected(active);stretch(nav,item);
+        }
+        add(layout,nav,0);
+    }
+    void miniPlayer(){
+        mini=box(true);pad(mini,8,7);mini.setBackground(shape(PANEL,15));
+        LinearLayout info=box(true);miniArt=art(46);info.addView(miniArt);
+        LinearLayout lines=box(false);pad(lines,8,0);
+        miniTitle=limited(text("",16,WHITE,true),1);miniArtist=limited(text("",14,DIM,false),1);
+        add(lines,miniTitle,0);add(lines,miniArtist,0);stretch(info,lines);
+        action(info,"Ouvrir le lecteur",0,10,()->go(NOW));info.setMinimumHeight(dp(50));stretch(mini,info);
+        miniPlay=icon(R.drawable.play,"Lecture",50,12,WHITE,0,()->service.toggle());mini.addView(miniPlay);
+        mini.addView(icon(R.drawable.next,"Morceau suivant",50,11,WHITE,0,()->service.step(1)));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(FULL,WRAP);
+        p.setMargins(dp(10),dp(5),dp(10),dp(8));layout.addView(mini,p);
+    }
+    String artist(List<Playback.Song> group){
+        String name=group.get(0).artist;
+        for(Playback.Song s:group)if(!s.artist.equals(name))return "Artistes variés";
+        return name;
+    }
+    void albums(){
+        ArrayList<List<Playback.Song>> albums=new ArrayList<>(groups.values());
+        GridView grid=new GridView(this);
+        float scale=getResources().getConfiguration().fontScale;
+        columns=albums.size()==1?1:Math.max(1,Math.min(5,(int)((width-16)/Math.max(145,115*scale))));
+        grid.setNumColumns(columns);grid.setHorizontalSpacing(dp(14));grid.setVerticalSpacing(dp(18));
+        pad(grid,16,6);grid.setClipToPadding(false);
+        int side=Math.min((width-32-14*(columns-1))/columns,columns==1?Math.max(148,Math.min(360,height-335)):280);
+        grid.setAdapter(new BaseAdapter(){
+            public int getCount(){return albums.size();}
+            public Object getItem(int i){return albums.get(i);}
+            public long getItemId(int i){return i;}
+            public View getView(int i,View old,ViewGroup parent){
+                List<Playback.Song> group=albums.get(i);Playback.Song first=group.get(0);
+                LinearLayout cell=box(false);
+                ImageView cover=art(side);cover(cover,first);cell.addView(cover);
+                TextView name=text(first.album,columns==1?18:16,WHITE,true);
+                TextView who=text(artist(group),columns==1?16:14,DIM,false);
+                if(columns==1){name.setGravity(Gravity.CENTER);who.setGravity(Gravity.CENTER);}
+                else{limited(name,2);limited(who,1);}
+                add(cell,name,8);add(cell,who,1);
+                cell.setContentDescription(first.album+", "+artist(group)+", "+group.size()+" titres");
+                return cell;
+            }
+        });
+        grid.setOnItemClickListener((p,v,i,id)->{albumKey=albums.get(i).get(0).key;go(DETAIL);});
+        stretch(body,grid);
+    }
+    void detail(){
+        List<Playback.Song> items=groups.get(albumKey);
+        Playback.Song first=items.get(0);header("Album",true);
+        LinearLayout intro=box(false);pad(intro,14,8);
+        LinearLayout summary=box(true);
+        ImageView a=art(Math.min(94,width/4));cover(a,first);summary.addView(a);
+        LinearLayout words=box(false);words.setPadding(dp(12),0,0,0);
+        add(words,text(first.album,16,WHITE,true),0);
+        add(words,text(artist(items),15,RED,false),4);
+        stretch(summary,words);add(intro,summary,0);
+        LinearLayout bar=(LinearLayout)body.getChildAt(0);
+        bar.setPadding(dp(4),dp(5),dp(12),dp(5));
+        bar.addView(icon(R.drawable.play,"Écouter cet album",48,11,BG,RED,()->{service.selectAlbum(first);go(NOW);}));
+        songList(items,true,intro);
+    }
+    void songList(List<Playback.Song> items,boolean numbered,View intro){
+        list=new ListView(this);list.setDivider(new ColorDrawable(0xff35353c));list.setDividerHeight(dp(1));
+        if(intro!=null)list.addHeaderView(intro,null,false);
+        list.setAdapter(new BaseAdapter(){
+            public int getCount(){return items.size();}
+            public Object getItem(int i){return items.get(i);}
+            public long getItemId(int i){return i;}
+            public View getView(int i,View old,ViewGroup parent){
+                Playback.Song s=items.get(i);boolean current=service!=null&&service.current!=null&&s.uri.equals(service.current.uri);
+                LinearLayout row=box(true);pad(row,12,9);row.setMinimumHeight(dp(60));
+                if(numbered){
+                    int n=s.track%1000;
+                    TextView index=text(""+(n>0?n:i+1),16,DIM,false);index.setGravity(Gravity.CENTER);row.addView(index,dp(38),WRAP);
+                }else{ImageView image=art(48);cover(image,s);row.addView(image);}
+                LinearLayout labels=box(false);pad(labels,10,0);
+                add(labels,text(s.title,17,current?RED:WHITE,true),0);
+                if(!numbered)add(labels,text(s.artist,15,DIM,false),1);
+                if(page==SEARCH && !query.trim().isEmpty() && fold(s.album).contains(fold(query.trim())))add(labels,text(s.album,14,DIM,false),2);
+                stretch(row,labels);
+                ImageView symbol=new ImageView(Player.this);
+                symbol.setImageResource(current&&service.playing?R.drawable.bars:R.drawable.play);
+                symbol.setColorFilter(current?RED:DIM);row.addView(symbol,dp(20),dp(20));
+                row.setContentDescription("Écouter "+s.title+", "+s.artist+", "+s.album);
+                return row;
+            }
+        });
+        list.setOnItemClickListener((p,v,i,id)->{
+            int index=i-(intro==null?0:1);if(index<0)return;
+            if(numbered)service.selectAlbum(items.get(index));else service.select(items.get(index));
+            go(NOW);
+        });
+        stretch(body,list);
+    }
+    static String fold(String value){
+        return Normalizer.normalize(value.toLowerCase(Locale.FRENCH),Normalizer.Form.NFD)
+            .replaceAll("\\p{M}+","").replace("œ","oe").replace("’","'");
+    }
+    void searchPage(){
+        LinearLayout field=box(true);field.setBackground(shape(PANEL,14));
+        ImageView lens=new ImageView(this);lens.setImageResource(R.drawable.search);lens.setColorFilter(DIM);pad(lens,8,0);field.addView(lens,dp(40),dp(48));
+        search=new EditText(this);search.setHint("Rechercher");search.setContentDescription("Rechercher un titre, un album ou un artiste");
+        search.setHintTextColor(DIM);search.setTextColor(WHITE);search.setTextSize(17);search.setSingleLine();
+        search.setBackground(null);search.setMinHeight(dp(54));search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        search.setText(query);search.setSelection(query.length());stretch(field,search);
+        field.addView(icon(R.drawable.clear,"Effacer et fermer le clavier",48,13,DIM,0,()->{
+            showKeyboard=false;
+            search.setText("");
+            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(),0);
+            field.setFocusableInTouchMode(true);
+            field.requestFocus();
+        }));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(FULL,WRAP);params.setMargins(dp(12),dp(10),dp(12),dp(8));body.addView(field,params);
+        TextView empty=text("Aucun résultat",18,DIM,false);pad(empty,14,14);add(body,empty,0);
+        ArrayList<Playback.Song> hits=new ArrayList<>();songList(hits,false,null);list.setEmptyView(empty);
+        Runnable filter=()->{
+            query=search.getText().toString();String[] words=fold(query.trim()).split("\\s+");
+            hits.clear();
+            for(Playback.Song s:service.songs){
+                boolean matches=true;
+                for(String word:words)if(!s.searchText.contains(word)){matches=false;break;}
+                if(matches)hits.add(s);
+            }
+            ((BaseAdapter)list.getAdapter()).notifyDataSetChanged();list.setSelection(0);
+        };
+        search.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int i,int n,int a){}
+            public void onTextChanged(CharSequence s,int i,int n,int a){}
+            public void afterTextChanged(Editable s){if(page==SEARCH && search!=null)filter.run();}
+        });
+        filter.run();
+        search.setOnEditorActionListener((v,x,e)->{getSystemService(InputMethodManager.class).hideSoftInputFromWindow(v.getWindowToken(),0);return true;});
+        if(showKeyboard){
+            EditText input=search;
+            input.requestFocus();
+            input.post(()->{
+                if(showKeyboard && input==search && input.hasFocus()){
+                    showKeyboard=false;
+                    getSystemService(InputMethodManager.class).showSoftInput(input,0);
+                }
+            });
+        }
+    }
+
+    void now(){
+        LinearLayout top=box(true);
+        top.addView(icon(R.drawable.down,"Réduire le lecteur",52,12,WHITE,0,()->goBack()));
+        TextView caption=text("À l’écoute",16,WHITE,true);caption.setGravity(Gravity.CENTER);stretch(top,caption);
+        top.addView(icon(R.drawable.tracks,"Voir les morceaux",52,13,RED,0,()->go(SONGS)));
+        add(body,top,0);
+        ScrollView content=new ScrollView(this);stretch(body,content);
+        LinearLayout panel=box(false);pad(panel,20,4);content.addView(panel);
+        nowArt=art(Math.min(width-40,Math.max(115,Math.min(height-338,390))));panel.addView(nowArt);
+        nowTitle=text("",21,WHITE,true);nowTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        add(panel,nowTitle,14);nowArtist=text("",17,RED,false);add(panel,nowArtist,1);
+        LinearLayout bottom=box(false);pad(bottom,14,6);
+        progress=new SeekBar(this);progress.setContentDescription("Position dans le morceau");
+        progress.setPadding(dp(8),0,dp(8),0);bottom.addView(progress,FULL,dp(48));
+        progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar b,int n,boolean user){
+                if(user&&service.ready){clock.setText(time(n));if(!dragging)service.player.seekTo(n);}
+            }
+            public void onStartTrackingTouch(SeekBar b){dragging=true;}
+            public void onStopTrackingTouch(SeekBar b){dragging=false;if(service.ready)service.player.seekTo(b.getProgress());}
+        });
+        LinearLayout timeRow=box(true);clock=text("",13,DIM,false);end=text("",13,DIM,false);stretch(timeRow,clock);timeRow.addView(end);
+        add(bottom,timeRow,0);
+        LinearLayout controls=box(true);controls.setGravity(Gravity.CENTER);
+        ImageButton prev=icon(R.drawable.next,"Morceau précédent",68,16,WHITE,0,()->service.step(-1));prev.setScaleX(-1);
+        controls.addView(prev);controls.addView(new Space(this),dp(12),1);
+        bigPlay=icon(R.drawable.play,"Lecture",76,18,BG,RED,()->service.toggle());controls.addView(bigPlay);
+        controls.addView(new Space(this),dp(12),1);controls.addView(icon(R.drawable.next,"Morceau suivant",68,16,WHITE,0,()->service.step(1)));
+        add(bottom,controls,4);add(body,bottom,0);update();
+    }
+    String time(int ms){return String.format(Locale.CANADA_FRENCH,"%d:%02d",ms/60000,ms/1000%60);}
+    void position(){
+        if(progress==null||service==null||dragging)return;
+        int duration=service.ready?service.player.getDuration():service.current==null?0:service.current.duration,at=service.ready?service.player.getCurrentPosition():0;
+        progress.setEnabled(service.ready&&duration>0);progress.setMax(Math.max(1,duration));progress.setProgress(at);
+        clock.setText(time(at));end.setText(duration>0?time(duration):"—");
+    }
+    final Runnable ticker=new Runnable(){public void run(){position();handler.postDelayed(this,750);}};
+    void update(){
+        if(!music())return;
+        Playback.Song s=service.current;
+        boolean active=service.playing||service.loading;
+        ImageButton toggle=bigPlay!=null?bigPlay:miniPlay;
+        if(toggle!=null){toggle.setImageResource(active?R.drawable.pause:R.drawable.play);toggle.setContentDescription(active?"Pause":"Lecture");}
+        if(mini!=null){
+            miniTitle.setText(s.title);miniArtist.setText(s.artist);cover(miniArt,s);
+            mini.getChildAt(0).setContentDescription("Ouvrir le lecteur, "+s.title+", "+s.artist);
+        }
+        if(list!=null)list.invalidateViews();
+        if(bigPlay!=null){
+            nowTitle.setText(s.title);nowArtist.setText(s.artist);cover(nowArt,s);position();
+        }
+        if(service.error!=null)Toast.makeText(this,service.error,Toast.LENGTH_LONG).show();
+    }
+    TextView syncButton,disconnect;
+    Switch instant;
+    void wifiPage(){
+        header("Wi-Fi",true);
+        ScrollView scroll=new ScrollView(this);stretch(body,scroll);
+        LinearLayout box=box(false);pad(box,16,8);scroll.addView(box);
+        add(box,text("Connectez le téléphone et le PC au même réseau. La musique se synchronise automatiquement après le jumelage.",16,DIM,false),4);
+        wifiState=text("",18,WHITE,true);wifiState.setTextIsSelectable(true);add(box,wifiState,16);
+        syncButton=button("",()->sync());add(box,syncButton,18);
+        instant=new Switch(this);
+        instant.setText("Synchro immédiate");
+        instant.setTextSize(16);instant.setTextColor(WHITE);instant.setMinHeight(dp(62));
+        instant.setSwitchPadding(dp(10));instant.setChecked(Wireless.prefs(this).getBoolean("instant",true));
+        instant.setOnCheckedChangeListener((v,checked)->{
+            Wireless.prefs(this).edit().putBoolean("instant",checked).apply();
+            if(checked)WifiListener.ensure(this);else stopService(new Intent(this,WifiListener.class));
+        });
+        add(box,instant,12);
+        disconnect=text("Dissocier le PC",16,RED,true);disconnect.setGravity(Gravity.CENTER);disconnect.setMinHeight(dp(54));
+        action(disconnect,"Dissocier le PC",0,10,()->new AlertDialog.Builder(this)
+            .setMessage("Arrêter la synchronisation Wi-Fi ? Les morceaux resteront sur ce téléphone.")
+            .setPositiveButton("Dissocier",(d,w)->Wireless.disconnect(this)).setNegativeButton("Annuler",null).show());
+        add(box,disconnect,10);wifiLabel();
+    }
+    void wifiLabel(){
+        if(wifiState==null)return;
+        boolean paired=Wireless.paired(this);
+        String message=Wireless.message.isEmpty()?Wireless.prefs(this).getString("last",""):Wireless.message;
+        if(message.contains("already here"))message="";
+        wifiState.setText(message.isEmpty()?(paired?"PC jumelé":"Aucun PC jumelé"):message);
+        String label=Wireless.busy.get()?"En cours…":paired?"Synchroniser":"Jumeler le PC";
+        syncButton.setText(label);syncButton.setContentDescription(label);syncButton.setEnabled(!Wireless.busy.get());
+        instant.setVisibility(paired?View.VISIBLE:View.GONE);
+        disconnect.setVisibility(paired?View.VISIBLE:View.GONE);
+    }
+    void sync(){
+        if(!Wireless.permissions(this)){
+            requestPermissions(Build.VERSION.SDK_INT<29?new String[]{permission,"android.permission.WRITE_EXTERNAL_STORAGE"}:new String[]{permission},2);return;
+        }
+        Wireless.start(this,!Wireless.paired(this),null);
+    }
+}
+
+
+
+
+

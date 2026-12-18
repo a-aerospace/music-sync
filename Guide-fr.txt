@@ -1,0 +1,24 @@
+MUSIC SYNC – GUIDE DU LECTEUR
+
+Albums
+Touchez une pochette pour voir les morceaux. Le triangle rose en haut à droite lance la lecture de tout l’album.
+
+Titres
+Touchez le nom d’un morceau pour l’écouter.
+
+Recherche
+Saisissez le nom d’un artiste, d’un album ou d’un morceau. Les accents sont facultatifs.
+
+Lecteur
+Touchez la petite pochette en bas de l’écran pour agrandir le lecteur. Le triangle lance la lecture. Les deux barres la mettent en pause. Les flèches permettent de changer de morceau. Utilisez les boutons du téléphone pour régler le volume.
+
+Wi-Fi
+La synchronisation se fait automatiquement quand le PC est allumé, que votre session Windows est ouverte et que les deux appareils sont sur le même réseau. Pour lancer une vérification, touchez le symbole Wi-Fi en haut à droite, puis « Synchroniser ». Vous pouvez écouter les morceaux téléchargés sans connexion.
+
+Pendant le transfert Wi-Fi
+La barre en haut de l’écran indique le numéro du morceau en cours et le pourcentage du transfert. Seuls les nouveaux morceaux sont comptés. Si tout est déjà sur le téléphone, la barre reste masquée.
+
+Synchronisation immédiate
+Dès qu’un nouveau morceau est prêt, le PC prévient le téléphone par Wi-Fi. Vous pouvez laisser le lecteur en arrière-plan. Une notification silencieuse indique que la synchronisation est activée. Pour la désactiver, touchez le symbole Wi-Fi puis « Synchro immédiate ». Les vérifications périodiques restent actives.
+
+La mise en veille du téléphone peut retarder le transfert. Si nécessaire, ouvrez le lecteur et touchez le symbole Wi-Fi puis « Synchroniser ».
