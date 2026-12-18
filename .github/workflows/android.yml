@@ -24,7 +24,7 @@ jobs:
           [[ "$code" =~ ^[1-9][0-9]*$ ]]
           test "$(sha256sum "$apk" | cut -d' ' -f1)" = "$(jq -er .sha256 channel.json)"
           "$tools/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/cert"
-          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/cert")
+          cert=$(awk '/certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/cert" | sort -u)
           test "$cert" = e08e3ca1736cc66cc2a2a6c5ea8094014bce83b23b7c52d8650b170fcef2de3b
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           "$analyzer" apk summary "$apk"
