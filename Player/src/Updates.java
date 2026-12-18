@@ -89,9 +89,13 @@ public final class Updates extends JobService {
         URL url=new URL(address);
         for(int i=0;i<4;i++){
             String host=url.getHost();
-            if(!"https".equals(url.getProtocol())||!(host.equals("github.com")||host.endsWith(".githubusercontent.com")))throw new IOException();
+            if(!"https".equals(url.getProtocol())||!(host.equals("github.com")||host.equals("api.github.com")||host.endsWith(".githubusercontent.com")))throw new IOException();
             HttpsURLConnection conn=(HttpsURLConnection)url.openConnection();
             conn.setUseCaches(false);
+            if(host.equals("api.github.com")){
+                conn.setRequestProperty("Accept","application/vnd.github.raw+json");
+                conn.setRequestProperty("Cache-Control","no-cache");
+            }
             conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(15000);conn.setReadTimeout(30000);
             conn.setRequestProperty("User-Agent","MusicSync-Android");
             try{
@@ -119,9 +123,10 @@ public final class Updates extends JobService {
         if(!ready&&file.exists())file.delete();
         ByteArrayOutputStream data=new ByteArrayOutputStream();
         try{
-            // A manual check must not reuse a CDN response from before a release.
-            String feed="https://raw.githubusercontent.com/"+REPO+"/android-dist/channel.json";
-            get(manual?feed+"?check="+UUID.randomUUID():feed,data,4096);
+            // The raw file CDN can ignore query parameters for several minutes.
+            String feed=manual?"https://api.github.com/repos/"+REPO+"/contents/channel.json?ref=android-dist"
+                :"https://raw.githubusercontent.com/"+REPO+"/android-dist/channel.json";
+            get(feed,data,4096);
         }catch(IOException offline){
             if(!ready)throw offline;
             offer(c,manual);
