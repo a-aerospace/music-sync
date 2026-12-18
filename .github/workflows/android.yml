@@ -12,7 +12,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Verify Android package
@@ -23,10 +23,13 @@ jobs:
           code=$(jq -er .versionCode channel.json)
           [[ "$code" =~ ^[1-9][0-9]*$ ]]
           test "$(sha256sum "$apk" | cut -d' ' -f1)" = "$(jq -er .sha256 channel.json)"
-          cert=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          "$tools/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/cert"
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/cert")
           test "$cert" = e08e3ca1736cc66cc2a2a6c5ea8094014bce83b23b7c52d8650b170fcef2de3b
-          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/package"
-          grep -F "package: name='ca.musicsync.player' versionCode='$code'" "$RUNNER_TEMP/package"
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          "$analyzer" apk summary "$apk"
+          test "$("$analyzer" manifest application-id "$apk")" = ca.musicsync.player
+          test "$("$analyzer" manifest version-code "$apk")" = "$code"
           echo "CODE=$code" >> "$GITHUB_ENV"
       - name: Publish Android APK separately from Windows
         env:
