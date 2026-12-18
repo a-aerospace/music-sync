@@ -147,7 +147,7 @@ public class Player extends Activity {
     public void onBackPressed(){goBack();}
     void goBack(){
         if(page==NOW||page==WIFI){page=previous;draw();}
-        else if(page==DETAIL)go(origin);
+        else if(page==DETAIL){page=origin;showKeyboard=false;draw();}
         else if(page!=ALBUMS)go(ALBUMS);
         else finish();
     }
@@ -377,6 +377,9 @@ public class Player extends Activity {
         songList(items,true,intro);
     }
     void songList(List<Playback.Song> items,boolean numbered,View intro){
+        songList(items,numbered,intro,null);
+    }
+    void songList(List<Playback.Song> items,boolean numbered,View intro,SearchResults results){
         list=new ListView(this);list.setDivider(new ColorDrawable(0xff35353c));list.setDividerHeight(dp(1));
         if(intro!=null)list.addHeaderView(intro,null,false);
         list.setAdapter(new BaseAdapter(){
@@ -386,6 +389,21 @@ public class Player extends Activity {
             public View getView(int i,View old,ViewGroup parent){
                 Playback.Song s=items.get(i);boolean current=service!=null&&service.current!=null&&s.uri.equals(service.current.uri);
                 LinearLayout row=box(true);pad(row,12,9);row.setMinimumHeight(dp(60));
+                if(results!=null&&i<results.albumCount){
+                    List<Playback.Song> group=groups.get(s.key);
+                    String who=artist(group);
+                    ImageView image=art(68);cover(image,s);row.addView(image);
+                    LinearLayout labels=box(false);pad(labels,12,0);
+                    add(labels,text("Album",15,RED,true),0);
+                    add(labels,text(s.album,18,WHITE,true),2);
+                    add(labels,text(who,16,DIM,false),2);
+                    stretch(row,labels);
+                    ImageView arrow=new ImageView(Player.this);
+                    arrow.setImageResource(R.drawable.back);arrow.setRotation(180);arrow.setColorFilter(DIM);
+                    row.addView(arrow,dp(22),dp(22));
+                    row.setContentDescription("Ouvrir l’album "+s.album+", "+who+", "+group.size()+" titres");
+                    return row;
+                }
                 if(numbered){
                     int n=s.track%1000;
                     TextView index=text(""+(n>0?n:i+1),16,DIM,false);index.setGravity(Gravity.CENTER);row.addView(index,dp(38),WRAP);
@@ -393,7 +411,6 @@ public class Player extends Activity {
                 LinearLayout labels=box(false);pad(labels,10,0);
                 add(labels,text(s.title,17,current?RED:WHITE,true),0);
                 if(!numbered)add(labels,text(s.artist,15,DIM,false),1);
-                if(page==SEARCH && !query.trim().isEmpty() && fold(s.album).contains(fold(query.trim())))add(labels,text(s.album,14,DIM,false),2);
                 stretch(row,labels);
                 ImageView symbol=new ImageView(Player.this);
                 symbol.setImageResource(current&&service.playing?R.drawable.bars:R.drawable.play);
@@ -404,6 +421,9 @@ public class Player extends Activity {
         });
         list.setOnItemClickListener((p,v,i,id)->{
             int index=i-(intro==null?0:1);if(index<0)return;
+            if(results!=null&&index<results.albumCount){
+                albumKey=items.get(index).key;go(DETAIL);return;
+            }
             if(numbered)service.selectAlbum(items.get(index));else service.select(items.get(index));
             go(NOW);
         });
@@ -412,6 +432,27 @@ public class Player extends Activity {
     static String fold(String value){
         return Normalizer.normalize(value.toLowerCase(Locale.FRENCH),Normalizer.Form.NFD)
             .replaceAll("\\p{M}+","").replace("œ","oe").replace("’","'");
+    }
+    static final class SearchResults {
+        final ArrayList<Playback.Song> items=new ArrayList<>();
+        int albumCount;
+        static boolean matches(String value,String[] words){
+            for(String word:words)if(!value.contains(word))return false;
+            return true;
+        }
+        void filter(String query,List<Playback.Song> songs){
+            items.clear();
+            String term=fold(query.trim());
+            String[] words=term.split("\\s+");
+            Set<String> albums=new HashSet<>();
+            if(!term.isEmpty()){
+                for(Playback.Song s:songs)
+                    if(matches(s.albumText,words)&&albums.add(s.key))items.add(s);
+            }
+            albumCount=items.size();
+            for(Playback.Song s:songs)
+                if(!albums.contains(s.key)&&matches(s.searchText,words))items.add(s);
+        }
     }
     void searchPage(){
         LinearLayout field=box(true);field.setBackground(shape(PANEL,14));
@@ -429,15 +470,10 @@ public class Player extends Activity {
         }));
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(FULL,WRAP);params.setMargins(dp(12),dp(10),dp(12),dp(8));body.addView(field,params);
         TextView empty=text("Aucun résultat",18,DIM,false);pad(empty,14,14);add(body,empty,0);
-        ArrayList<Playback.Song> hits=new ArrayList<>();songList(hits,false,null);list.setEmptyView(empty);
+        SearchResults hits=new SearchResults();songList(hits.items,false,null,hits);list.setEmptyView(empty);
         Runnable filter=()->{
-            query=search.getText().toString();String[] words=fold(query.trim()).split("\\s+");
-            hits.clear();
-            for(Playback.Song s:service.songs){
-                boolean matches=true;
-                for(String word:words)if(!s.searchText.contains(word)){matches=false;break;}
-                if(matches)hits.add(s);
-            }
+            query=search.getText().toString();
+            hits.filter(query,service.songs);
             ((BaseAdapter)list.getAdapter()).notifyDataSetChanged();list.setSelection(0);
         };
         search.addTextChangedListener(new TextWatcher(){
