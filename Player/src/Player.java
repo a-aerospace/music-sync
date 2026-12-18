@@ -327,7 +327,10 @@ public class Player extends Activity {
         if(landscape&&allowed()&&!loaded)return;
         if(landscape&&music()&&!groups.isEmpty()){
             flow=new AlbumFlow(this);
-            layout.addView(flow,FULL,FULL);
+            FrameLayout stage=new FrameLayout(this);
+            stage.addView(flow,FULL,FULL);
+            stage.addView(flow.title,new FrameLayout.LayoutParams(FULL,WRAP,Gravity.BOTTOM));
+            layout.addView(stage,FULL,FULL);
             immersive();root.requestApplyInsets();
             return;
         }
@@ -647,6 +650,7 @@ public class Player extends Activity {
     final Runnable ticker=new Runnable(){public void run(){position();handler.postDelayed(this,750);}};
     void update(){
         if(!music())return;
+        if(flow!=null)flow.playbackChanged();
         Playback.Song s=service.current;
         boolean active=service.playing||service.loading;
         ImageButton toggle=bigPlay!=null?bigPlay:miniPlay;

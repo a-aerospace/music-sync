@@ -2,10 +2,14 @@ package ca.musicsync.player;
 
 import android.animation.ValueAnimator;
 import android.graphics.*;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.text.TextUtils;
 import android.view.*;
 import android.view.accessibility.*;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.TextView;
 import java.util.*;
 
 // Only the nearby covers are drawn. The same projection drives touch hit testing.
@@ -19,6 +23,11 @@ final class AlbumFlow extends View {
     final Rect crop=new Rect();
     final RectF square=new RectF(0,0,512,512);
     final Bitmap fallback;
+    final TextView title;
+    final Drawable playMark,pauseMark;
+    Drawable feedback;
+    int feedbackIndex;
+    long feedbackStart;
     final HashMap<Integer,Bitmap> visible=new HashMap<>();
     final Set<Integer> requested=new HashSet<>();
     final GestureDetector gestures;
@@ -31,6 +40,14 @@ final class AlbumFlow extends View {
     AlbumFlow(Player p){
         super(p);
         host=p;
+        title=p.text("",17,Player.WHITE,true);
+        title.setSingleLine(true);title.setGravity(Gravity.CENTER);
+        title.setEllipsize(TextUtils.TruncateAt.MARQUEE);title.setSelected(true);
+        title.setMarqueeRepeatLimit(-1);
+        title.setBackgroundColor(0xe617171b);p.pad(title,18,5);
+        title.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        playMark=p.getDrawable(R.drawable.play).mutate();
+        pauseMark=p.getDrawable(R.drawable.pause).mutate();
         albums=new ArrayList<>(p.groups.values());
         fallback=BitmapFactory.decodeResource(getResources(),R.drawable.music);
         setBackgroundColor(Color.BLACK);
@@ -60,9 +77,32 @@ final class AlbumFlow extends View {
         gestures.setIsLongpressEnabled(false);
     }
     Playback.Song first(int index){return albums.get(index).get(0);}
+    boolean currentAlbum(int index){
+        Playback service=host.service;
+        return service!=null&&service.foreground&&service.current!=null
+            &&first(index).key.equals(service.current.key);
+    }
+    void playbackChanged(){
+        Playback service=host.service;
+        boolean active=service.playing||service.loading;
+        title.setVisibility(service.foreground?VISIBLE:GONE);
+        if(service.foreground&&!TextUtils.equals(title.getText(),service.current.title))
+            title.setText(service.current.title);
+        if(service.error!=null){feedback=null;invalidate();}
+        String action=currentAlbum(selected)?(active?"Mettre en pause":"Reprendre la lecture"):"Écouter depuis le début";
+        setContentDescription(first(selected).album+", "+host.artist(albums.get(selected))+", "+
+            (selected+1)+" sur "+albums.size()+". "+action);
+    }
     void play(int index){
         if(host.service==null||host.flow!=this)return;
-        host.service.selectAlbum(first(index));
+        Playback service=host.service;
+        if(currentAlbum(index))service.toggle();
+        else service.selectAlbum(first(index));
+        if(service.error==null){
+            feedback=service.playing||service.loading?playMark:pauseMark;
+            feedbackIndex=index;feedbackStart=SystemClock.uptimeMillis();
+            invalidate();
+        }
         sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_CLICKED);
     }
     public boolean performClick(){super.performClick();play(selected);return true;}
@@ -72,7 +112,7 @@ final class AlbumFlow extends View {
         if(index!=selected){
             selected=index;
             Playback.Song s=first(index);host.centeredAlbum=s.key;
-            setContentDescription(s.album+", "+host.artist(albums.get(index))+", "+(index+1)+" sur "+albums.size()+". Écouter depuis le début");
+            playbackChanged();
             visible.keySet().removeIf(i->Math.abs(i-selected)>radius+1);
             if(side>0)loadNearby();
         }
@@ -185,7 +225,24 @@ final class AlbumFlow extends View {
             drawQuad(canvas,b,true,1);
             corners[1]=topL;corners[3]=topR;
             drawQuad(canvas,b,false,light);
+            if(feedback!=null&&i==feedbackIndex)drawFeedback(canvas);
         }
+    }
+    void drawFeedback(Canvas canvas){
+        long age=SystemClock.uptimeMillis()-feedbackStart;
+        if(age>=900){feedback=null;return;}
+        float alpha=Math.min(1f,(900-age)/250f);
+        float x=(corners[0]+corners[2])*.5f;
+        float radius=Math.min(side*.16f,(corners[2]-corners[0])*.32f);
+        shade.setColor(Color.argb(Math.round(192*alpha),0,0,0));
+        canvas.drawCircle(x,centerY,radius,shade);
+        int half=Math.round(radius*.55f);
+        int cx=Math.round(x),cy=Math.round(centerY);
+        feedback.setBounds(cx-half,cy-half,cx+half,cy+half);
+        feedback.setAlpha(Math.round(255*alpha));
+        feedback.draw(canvas);
+        if(age<650)postInvalidateDelayed(650-age);
+        else postInvalidateOnAnimation();
     }
     void drawQuad(Canvas canvas,Bitmap b,boolean reflection,float light){
         matrix.setPolyToPoly(source,0,corners,0,4);
