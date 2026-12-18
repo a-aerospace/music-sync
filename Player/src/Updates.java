@@ -59,7 +59,10 @@ public final class Updates extends JobService {
         worker.execute(()->{
             try{
                 boolean ready=refresh(c,manual);
-                if(manual&&!ready)ui.post(()->error(p,"Music Sync est à jour."));
+                if(manual&&!ready){
+                    String version=c.getPackageManager().getPackageInfo(APP,0).versionName;
+                    ui.post(()->error(p,"Music Sync "+version+" est à jour."));
+                }
             }catch(Exception e){
                 if(manual)ui.post(()->error(p,"Impossible de vérifier la mise à jour. Vérifiez votre connexion Internet et réessayez."));
             }
@@ -116,7 +119,9 @@ public final class Updates extends JobService {
         if(!ready&&file.exists())file.delete();
         ByteArrayOutputStream data=new ByteArrayOutputStream();
         try{
-            get("https://raw.githubusercontent.com/"+REPO+"/android-dist/channel.json",data,4096);
+            // A manual check must not reuse a CDN response from before a release.
+            String feed="https://raw.githubusercontent.com/"+REPO+"/android-dist/channel.json";
+            get(manual?feed+"?check="+UUID.randomUUID():feed,data,4096);
         }catch(IOException offline){
             if(!ready)throw offline;
             offer(c,manual);
@@ -124,6 +129,7 @@ public final class Updates extends JobService {
         }
         JSONObject release=new JSONObject(data.toString("UTF-8"));
         int next=release.getInt("versionCode");
+        if(manual&&next<installed(c))throw new IOException("Outdated release feed");
         if(next>installed(c)&&(!ready||next>code)){
             if(!manual&&c.getSystemService(ConnectivityManager.class).isActiveNetworkMetered()){
                 ui.post(()->{
