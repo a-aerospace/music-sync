@@ -536,8 +536,15 @@ public class Player extends Activity {
             .setMessage("Arrêter la synchronisation Wi-Fi ? Les morceaux resteront sur ce téléphone.")
             .setPositiveButton("Dissocier",(d,w)->Wireless.disconnect(this)).setNegativeButton("Annuler",null).show());
         add(box,disconnect,10);wifiLabel();
+        String version;
+        try{
+            version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;
+        }catch(PackageManager.NameNotFoundException e){version=null;}
+        TextView installed=text(version==null?"Version inconnue":"Version installée : "+version,18,WHITE,true);
+        installed.setGravity(Gravity.CENTER);
+        add(box,installed,24);
         if(Updates.enabled(this)){
-            add(box,button("Vérifier les mises à jour",()->Updates.check(this,true)),24);
+            add(box,button("Vérifier les mises à jour",()->Updates.check(this,true)),10);
             if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
                 add(box,button("Activer les avis de mise à jour",()->requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},33)),12);
         }
