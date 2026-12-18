@@ -8,10 +8,11 @@ Use 64-bit Windows with .NET Framework 4.8, Visual Studio 2022 Build Tools (C++ 
 
 ```powershell
 .\BuildUsb.cmd
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /win32icon:MusicSync.ico /target:winexe /out:MusicSync.exe MusicSync.cs Tags.cs Wireless.cs LibraryMonitor.cs
+pwsh -File Package.ps1
+pwsh -File TestUpdates.ps1
 ```
 
-Keep MusicUsb.dll beside MusicSync.exe.
+Extract dist/MusicSync.zip and keep MusicUsb.dll beside MusicSync.exe. See [updates](Updates.md) for Windows releases and Google Play.
 
 ## Android build
 

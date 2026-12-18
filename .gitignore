@@ -29,3 +29,7 @@ verify-*/
 !README.txt
 .env*
 .vs/
+*.aab
+*.p12
+*.dpapi
+dist/

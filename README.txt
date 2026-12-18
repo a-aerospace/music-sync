@@ -5,7 +5,7 @@ Once set up, download purchases in iTunes and leave your PC awake and signed in.
 FIRST SETUP
 
 1. Put the phone and PC on the same trusted home network. A wired PC works too. Guest isolation and VPN settings that block LAN access can prevent pairing.
-2. On the phone install MusicSyncPlayer.apk (Android 8 or later). Allow music access. Tap the Wi-Fi symbol, then Jumeler le PC and allow Android 8 storage access if prompted. Leave the code visible.
+2. On the phone join the Google Play internal test using the invitation and install Music Sync from Play (Android 8 or later). For local development the separate APK is also available. Allow music access. Tap the Wi-Fi symbol, then Jumeler le PC and allow Android 8 storage access if prompted. Leave the code visible.
 3. On 64-bit Windows extract the ZIP. Keep MusicSync.exe and MusicUsb.dll together. Run MusicSync.exe without a phone plugged in. If already running, right-click the blue note in the tray and choose Pair or disconnect Wi-Fi.
 4. Type the four groups shown on the phone into the Windows pairing box. Spaces are optional. Pairing times out after three minutes.
 5. Double-click the Windows tray icon to see Status. Compare its eight-character confirmation with the phone prompt. Only tap Jumeler if they match. Wait for the first download.

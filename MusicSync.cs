@@ -185,6 +185,8 @@ partial class MusicSync {
             if(args.Length>0 && args[0]=="once") { target=args[1]; Run(args[2]); return; }
             Application.EnableVisualStyles();
             string exe=Path.Combine(home,"MusicSync.exe");
+            if(Application.StartupPath.StartsWith(Path.Combine(home,"versions")+"\\",StringComparison.OrdinalIgnoreCase))
+                exe=Application.ExecutablePath;
             if(!string.Equals(exe,Application.ExecutablePath,StringComparison.OrdinalIgnoreCase)) {
                 File.Copy(Path.Combine(Application.StartupPath,"MusicUsb.dll"),Path.Combine(home,"MusicUsb.dll"),true);
                 File.Copy(Application.ExecutablePath,exe,true);
@@ -202,11 +204,13 @@ partial class MusicSync {
             new Thread(Wireless){IsBackground=true}.Start();
             icon=new NotifyIcon {Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),Text="Music Sync",Visible=true};
             var menu=new ContextMenuStrip();
+            UpdateMenu(menu);
             menu.Items.Add("Status",null,delegate { MessageBox.Show("Library: "+MonitorStatus()+"\nWi-Fi: "+wifiStatus+"\nUSB: "+status,"Music Sync"); });
             menu.Items.Add("Pair or disconnect Wi-Fi",null,delegate { Pair(); });
             menu.Items.Add("Pair USB phone",null,delegate { PairUsb(true); });
             menu.Items.Add("Sync USB now",null,delegate { if(target==null)PairUsb(true);else Tick(); });
             menu.Items.Add("Forget phone and disable startup",null,delegate {
+                DisableUpdates();
                 Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run").DeleteValue("MusicSync",false);
                 pairing=null;File.Delete(wifiPath); File.Delete(config); Application.Exit();
             });
@@ -218,6 +222,7 @@ partial class MusicSync {
                 Application.Run();
             }
             library.Dispose();
+            updates.Dispose();
             icon.Visible=false;
             icon.Icon.Dispose();
             icon.Dispose();

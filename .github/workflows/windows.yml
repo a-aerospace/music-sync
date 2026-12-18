@@ -1,0 +1,48 @@
+name: Windows package
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows.version'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile USB library
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /O1 /MT /EHsc /LD Usb.cpp /link /out:MusicUsb.dll PortableDeviceGuids.lib ole32.lib
+      - run: |
+          ./Package.ps1
+          ./TestUpdates.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/MusicSync.zip
+            windows.version
+  publish:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Windows v'))
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(tr -d '\r\n' < windows.version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY"; then exit 0; fi
+          gh release create "v$version" dist/MusicSync.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Music Sync for Windows v$version" --notes "Extract MusicSync.zip and run MusicSync.exe. Android updates are distributed separately through Google Play internal testing."

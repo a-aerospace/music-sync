@@ -1,3 +1,4 @@
+param([switch]$Play)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $tools=(Resolve-Path ..\.android-build).Path
@@ -14,6 +15,10 @@ Invoke-BuildTool "$bin\aapt2.exe" link -I $jar -o build\raw.apk --manifest Andro
 Invoke-BuildTool "$java\javac.exe" -encoding UTF-8 --release 8 -classpath $jar -d build\classes src\Player.java src\Playback.java src\Wireless.java src\WifiListener.java build\ca\musicsync\player\R.java
 Invoke-BuildTool "$java\jar.exe" cf build\app.jar -C build\classes .
 Invoke-BuildTool "$java\java.exe" -cp "$bin\lib\d8.jar" com.android.tools.r8.D8 --min-api 26 --lib $jar --output build build\app.jar
+if($Play){
+    & ./Play.ps1
+    return
+}
 Invoke-BuildTool "$java\jar.exe" uf build\raw.apk -C build classes.dex
 Invoke-BuildTool "$bin\zipalign.exe" -f 4 build\raw.apk build\aligned.apk
 $key="$tools\player-test.jks"
