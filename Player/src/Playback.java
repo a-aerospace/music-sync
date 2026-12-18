@@ -11,12 +11,14 @@ import java.util.*;
 public class Playback extends Service {
     static final class Song {
         final Uri uri;
-        final String title,artist,album,key,searchText,albumText;
+        final String title,artist,album,key,searchText,albumText,artistText,titleText;
         final int track,duration;
         Song(Uri u,String t,String a,String b,String id,int n,int ms){
             uri=u;title=t;artist=a;album=b;key=id+"|"+b;track=n;duration=ms;
             albumText=Player.fold(b);
-            searchText=Player.fold(t+" "+a)+" "+albumText;
+            artistText=Player.fold(a.trim());
+            titleText=Player.fold(t);
+            searchText=titleText+" "+artistText+" "+albumText;
         }
     }
     class Link extends Binder { Playback get(){return Playback.this;} }

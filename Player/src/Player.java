@@ -21,7 +21,7 @@ import java.text.Normalizer;
 
 public class Player extends Activity {
     static final int BG=0xff101013, RED=0xffff697e, WHITE=0xfffafafa, DIM=0xffc4c4ce, PANEL=0xff28282f;
-    static final int ALBUMS=0, SONGS=1, SEARCH=2, DETAIL=3, NOW=4, WIFI=5;
+    static final int ALBUMS=0, SONGS=1, SEARCH=2, DETAIL=3, NOW=4, WIFI=5, ARTISTS=6, ARTIST=7;
     static final int FULL=-1, WRAP=-2;
     static final Uri MUSIC=MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
     final String permission=Build.VERSION.SDK_INT>=33?"android.permission.READ_MEDIA_AUDIO":"android.permission.READ_EXTERNAL_STORAGE";
@@ -39,6 +39,9 @@ public class Player extends Activity {
     LinearLayout layout,body,mini,nav;
     int page,previous,origin,generation,width,height,columns;
     String albumKey="",query="";
+    String artistKey="";
+    int artistOrigin=ARTISTS;
+    final TreeMap<String,Artist> artists=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     TextView wifiState,miniTitle,miniArtist,nowTitle,nowArtist,clock,end;
     ImageView miniArt,nowArt;
     ImageButton miniPlay,bigPlay;
@@ -140,6 +143,7 @@ public class Player extends Activity {
         if(state!=null){
             page=state.getInt("page");previous=state.getInt("previous");origin=state.getInt("origin");
             albumKey=state.getString("album","");query=state.getString("q","");
+            artistKey=state.getString("artist","");artistOrigin=state.getInt("artistOrigin",ARTISTS);
         }
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,()->goBack());
         draw();bindService(new Intent(this,Playback.class),connection,BIND_AUTO_CREATE);
@@ -148,17 +152,20 @@ public class Player extends Activity {
     void goBack(){
         if(page==NOW||page==WIFI){page=previous;draw();}
         else if(page==DETAIL){page=origin;showKeyboard=false;draw();}
+        else if(page==ARTIST){page=artistOrigin;showKeyboard=false;draw();}
         else if(page!=ALBUMS)go(ALBUMS);
         else finish();
     }
     protected void onSaveInstanceState(Bundle b){
         b.putInt("page",page);b.putInt("previous",previous);b.putInt("origin",origin);
         b.putString("album",albumKey);b.putString("q",query);super.onSaveInstanceState(b);
+        b.putString("artist",artistKey);b.putInt("artistOrigin",artistOrigin);
     }
     void go(int dest){
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(),0);
         if(dest==NOW||dest==WIFI)previous=page;
         if(dest==DETAIL && page!=NOW)origin=page;
+        if(dest==ARTIST)artistOrigin=page;
         showKeyboard=dest==SEARCH;
         page=dest;draw();
     }
@@ -238,6 +245,7 @@ public class Player extends Activity {
                 if(!failed){
                     service.library(found);groups.clear();
                     for(Playback.Song song:found)groups.computeIfAbsent(song.key,k->new ArrayList<>()).add(song);
+                    Artist.index(artists,found);
                 }
                 draw();
             }});
@@ -270,6 +278,7 @@ public class Player extends Activity {
     void draw(){
         layout.removeAllViews();miniPlay=null;mini=null;bigPlay=null;progress=null;list=null;wifiState=null;search=null;dragging=false;
         if(loaded&&((page==DETAIL&&!groups.containsKey(albumKey))||(page==NOW&&!music())))page=ALBUMS;
+        if(loaded&&page==ARTIST&&!artists.containsKey(artistKey))page=ARTISTS;
         if(syncPanel==null)makeTransferPanel();
         add(layout,syncPanel,0);showTransfer();
         body=box(false);stretch(layout,body);
@@ -287,9 +296,22 @@ public class Player extends Activity {
             return;
         }
         if(page==DETAIL)detail();
+        else if(page==ARTISTS){
+            header("Artistes",false);
+            SearchResults rows=new SearchResults();
+            rows.addArtists(artists.values(),new String[0]);
+            songList(rows.items,false,null,rows);
+        }
+        else if(page==ARTIST){
+            Artist artist=artists.get(artistKey);
+            header(artist.first.artist,true);
+            ArrayList<List<Playback.Song>> selected=new ArrayList<>();
+            for(String key:artist.albums)selected.add(groups.get(key));
+            albums(selected);
+        }
         else if(page==SEARCH)searchPage();
         else if(page==SONGS){header("Morceaux",false);songList(service.songs,false,null);}
-        else {header("Albums",false);albums();}
+        else {header("Albums",false);albums(new ArrayList<>(groups.values()));}
         miniPlayer();tabs();update();
     }
     void header(String name,boolean nested){
@@ -301,16 +323,21 @@ public class Player extends Activity {
     }
     void tabs(){
         nav=box(true);nav.setBackgroundColor(0xff19191e);pad(nav,2,4);
-        int[] icons={R.drawable.albums,R.drawable.tracks,R.drawable.search};
-        String[] labels={"Albums","Titres","Recherche"};
-        for(int i=0;i<3;i++){
-            int key=i;
-            boolean active=page==i||(page==DETAIL&&i==ALBUMS);
+        int[] icons={R.drawable.albums,R.drawable.artists,R.drawable.tracks,R.drawable.search};
+        int[] pages={ALBUMS,ARTISTS,SONGS,SEARCH};
+        String[] labels={"Albums","Artistes","Titres","Recherche"};
+        int selected=page==DETAIL?origin:page;
+        if(selected==ARTIST)selected=artistOrigin;
+        for(int i=0;i<pages.length;i++){
+            int key=pages[i];
+            boolean active=selected==key;
             int color=active?RED:DIM;
             LinearLayout item=box(false);pad(item,0,3);item.setMinimumHeight(dp(54));
             ImageView image=new ImageView(this);image.setImageResource(icons[i]);image.setColorFilter(color);item.addView(image,dp(26),dp(26));
             TextView t=text(labels[i],13,color,true);t.setGravity(Gravity.CENTER);item.addView(t);
-            action(item,labels[i],0,10,()->go(key));item.setSelected(active);stretch(nav,item);
+            action(item,labels[i],0,10,()->go(key));item.setSelected(active);
+            float weight=Math.max(dp(52),t.getPaint().measureText(labels[i])+dp(6));
+            nav.addView(item,new LinearLayout.LayoutParams(0,WRAP,weight));
         }
         add(layout,nav,0);
     }
@@ -331,8 +358,7 @@ public class Player extends Activity {
         for(Playback.Song s:group)if(!s.artist.equals(name))return "Artistes variés";
         return name;
     }
-    void albums(){
-        ArrayList<List<Playback.Song>> albums=new ArrayList<>(groups.values());
+    void albums(ArrayList<List<Playback.Song>> albums){
         GridView grid=new GridView(this);
         float scale=getResources().getConfiguration().fontScale;
         columns=albums.size()==1?1:Math.max(1,Math.min(5,(int)((width-16)/Math.max(145,115*scale))));
@@ -387,7 +413,23 @@ public class Player extends Activity {
             public View getView(int i,View old,ViewGroup parent){
                 Playback.Song s=items.get(i);boolean current=service!=null&&service.current!=null&&s.uri.equals(service.current.uri);
                 LinearLayout row=box(true);pad(row,12,9);row.setMinimumHeight(dp(60));
-                if(results!=null&&i<results.albumCount){
+                if(results!=null&&i<results.artistCount){
+                    Artist artist=artists.get(s.artist.trim());
+                    int n=artist.albums.size();
+                    String count=n+(n==1?" album":" albums");
+                    ImageView portrait=art(56);cover(portrait,s);
+                    portrait.setBackground(shape(PANEL,28));row.addView(portrait);
+                    LinearLayout labels=box(false);pad(labels,12,0);
+                    add(labels,text(s.artist,18,WHITE,true),0);
+                    add(labels,text(page==SEARCH?"Artiste · "+count:count,15,page==SEARCH?RED:DIM,false),2);
+                    stretch(row,labels);
+                    ImageView arrow=new ImageView(Player.this);
+                    arrow.setImageResource(R.drawable.back);arrow.setRotation(180);arrow.setColorFilter(DIM);
+                    row.addView(arrow,dp(22),dp(22));
+                    row.setContentDescription("Ouvrir l’artiste "+s.artist+", "+count);
+                    return row;
+                }
+                if(results!=null&&i<results.artistCount+results.albumCount){
                     List<Playback.Song> group=groups.get(s.key);
                     String who=artist(group);
                     ImageView image=art(68);cover(image,s);row.addView(image);
@@ -419,7 +461,10 @@ public class Player extends Activity {
         });
         list.setOnItemClickListener((p,v,i,id)->{
             int index=i-(intro==null?0:1);if(index<0)return;
-            if(results!=null&&index<results.albumCount){
+            if(results!=null&&index<results.artistCount){
+                artistKey=items.get(index).artist.trim();go(ARTIST);return;
+            }
+            if(results!=null&&index<results.artistCount+results.albumCount){
                 albumKey=items.get(index).key;go(DETAIL);return;
             }
             if(numbered)service.selectAlbum(items.get(index));else service.select(items.get(index));
@@ -431,25 +476,43 @@ public class Player extends Activity {
         return Normalizer.normalize(value.toLowerCase(Locale.FRENCH),Normalizer.Form.NFD)
             .replaceAll("\\p{M}+","").replace("œ","oe").replace("’","'");
     }
+    static final class Artist {
+        final Playback.Song first;
+        final Set<String> albums=new LinkedHashSet<>();
+        Artist(Playback.Song song){first=song;}
+        static void index(Map<String,Artist> artists,List<Playback.Song> songs){
+            artists.clear();
+            for(Playback.Song song:songs)
+                artists.computeIfAbsent(song.artist.trim(),k->new Artist(song)).albums.add(song.key);
+        }
+    }
     static final class SearchResults {
         final ArrayList<Playback.Song> items=new ArrayList<>();
-        int albumCount;
+        int artistCount,albumCount;
+        void addArtists(Collection<Artist> artists,String[] words){
+            for(Artist artist:artists)
+                if(matches(artist.first.artistText,words))items.add(artist.first);
+            items.sort(Comparator.comparing(s->s.artistText));
+            artistCount=items.size();
+        }
         static boolean matches(String value,String[] words){
             for(String word:words)if(!value.contains(word))return false;
             return true;
         }
-        void filter(String query,List<Playback.Song> songs){
-            items.clear();
+        void filter(String query,List<Playback.Song> songs,Collection<Artist> artists){
+            items.clear();artistCount=0;
             String term=fold(query.trim());
             String[] words=term.split("\\s+");
             Set<String> albums=new HashSet<>();
             if(!term.isEmpty()){
+                addArtists(artists,words);
                 for(Playback.Song s:songs)
                     if(matches(s.albumText,words)&&albums.add(s.key))items.add(s);
             }
-            albumCount=items.size();
+            albumCount=items.size()-artistCount;
             for(Playback.Song s:songs)
-                if(!albums.contains(s.key)&&matches(s.searchText,words))items.add(s);
+                if(!albums.contains(s.key)&&matches(s.searchText,words)
+                    &&(term.isEmpty()||!matches(s.artistText,words)||matches(s.titleText,words)))items.add(s);
         }
     }
     void searchPage(){
@@ -471,7 +534,7 @@ public class Player extends Activity {
         SearchResults hits=new SearchResults();songList(hits.items,false,null,hits);list.setEmptyView(empty);
         Runnable filter=()->{
             query=search.getText().toString();
-            hits.filter(query,service.songs);
+            hits.filter(query,service.songs,artists.values());
             ((BaseAdapter)list.getAdapter()).notifyDataSetChanged();list.setSelection(0);
         };
         search.addTextChangedListener(new TextWatcher(){

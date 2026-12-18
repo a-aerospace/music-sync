@@ -3,12 +3,15 @@ MUSIC SYNC – GUIDE DU LECTEUR
 Albums
 Touchez une pochette pour voir les morceaux. Le triangle rose en haut à droite lance la lecture de tout l’album.
 
+Artistes
+Touchez un artiste pour voir ses albums, puis une pochette pour choisir un morceau.
+
 Titres
 Touchez le nom d’un morceau pour l’écouter.
 
 Recherche
 Saisissez le nom d’un artiste, d’un album ou d’un morceau. Les accents sont facultatifs.
-Les albums apparaissent en premier. Touchez la pochette ou le nom d’un album pour voir ses morceaux. La flèche de retour vous ramène à votre recherche.
+Les artistes et les albums apparaissent avant les morceaux. Touchez un artiste pour voir ses albums ou une pochette pour voir les morceaux. La flèche de retour vous ramène à votre recherche.
 
 Lecteur
 Touchez la petite pochette en bas de l’écran pour agrandir le lecteur. Le triangle lance la lecture. Les deux barres la mettent en pause. Les flèches permettent de changer de morceau. Utilisez les boutons du téléphone pour régler le volume.
