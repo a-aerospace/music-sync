@@ -628,6 +628,19 @@ public class Player extends Activity {
             if(checked)WifiListener.ensure(this);else stopService(new Intent(this,WifiListener.class));
         });
         add(box,instant,12);
+        TextView notices=text("Notification de synchronisation",16,WHITE,true);
+        notices.setGravity(Gravity.CENTER);notices.setMinHeight(dp(54));pad(notices,10,8);
+        action(notices,"Notification de synchronisation",PANEL,12,()->{
+            WifiListener.createChannel(this);
+            try{
+                startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())
+                    .putExtra(Settings.EXTRA_CHANNEL_ID,WifiListener.CHANNEL));
+            }catch(ActivityNotFoundException e){
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));
+            }
+        });
+        add(box,notices,4);
         disconnect=text("Dissocier le PC",16,RED,true);disconnect.setGravity(Gravity.CENTER);disconnect.setMinHeight(dp(54));
         action(disconnect,"Dissocier le PC",0,10,()->new AlertDialog.Builder(this)
             .setMessage("Arrêter la synchronisation Wi-Fi ? Les morceaux resteront sur ce téléphone.")
