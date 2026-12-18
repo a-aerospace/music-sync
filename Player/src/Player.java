@@ -610,9 +610,77 @@ public class Player extends Activity {
         }
     }
 
+    float swipeX,swipeY;
+    boolean checkingSwipe,minimizing;
+    View swipePanel;
+    boolean slidingDown;
+    @Override public boolean dispatchTouchEvent(MotionEvent event){
+        if(slidingDown)return true;
+        int action=event.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN){
+            checkingSwipe=!landscape&&page==NOW&&bigPlay!=null;
+            swipePanel=checkingSwipe?body:null;
+            minimizing=false;
+            swipeX=event.getX();swipeY=event.getY();
+        }
+        if(event.getPointerCount()>1||body!=swipePanel)checkingSwipe=false;
+        float dy=event.getY()-swipeY;
+        if(checkingSwipe&&(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP)){
+            float dx=Math.abs(event.getX()-swipeX);
+            int slop=ViewConfiguration.get(this).getScaledTouchSlop();
+            if(dx>slop||Math.abs(dy)>slop){
+                checkingSwipe=false;
+                if(dy>dx*1.3f){
+                    // Cancel the original control before it can click or commit a seek.
+                    minimizing=true;
+                    swipePanel.animate().cancel();
+                    swipePanel.setLayerType(View.LAYER_TYPE_SOFTWARE,null);
+                    MotionEvent cancel=MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    position();
+                }
+            }
+        }
+        if(minimizing){
+            if(body==swipePanel)swipePanel.setTranslationY(Math.max(0,dy));
+            if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+                minimizing=false;
+                if(body==swipePanel){
+                    if(action==MotionEvent.ACTION_UP&&dy>=dp(40))slideDown();
+                    else {
+                        View panel=swipePanel;
+                        panel.animate().translationY(0).setDuration(160).withEndAction(
+                            ()->panel.setLayerType(View.LAYER_TYPE_NONE,null)).start();
+                    }
+                }
+                swipePanel=null;
+            }
+            return true;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    void slideDown(){
+        if(slidingDown||page!=NOW||bigPlay==null)return;
+        slidingDown=true;
+        View panel=body;
+        panel.animate().cancel();
+        // Reveal the previous page underneath the outgoing player.
+        FrameLayout.LayoutParams bounds=new FrameLayout.LayoutParams(panel.getWidth(),panel.getHeight());
+        bounds.topMargin=panel.getTop();
+        goBack();
+        root.addView(panel,bounds);
+        panel.animate().translationY(panel.getHeight()).setDuration(230)
+            .setInterpolator(new android.view.animation.DecelerateInterpolator())
+            .withEndAction(()->{root.removeView(panel);slidingDown=false;}).start();
+    }
+
     void now(){
+        body.setBackgroundColor(BG);
         LinearLayout top=box(true);
-        top.addView(icon(R.drawable.down,"Réduire le lecteur",52,12,WHITE,0,()->goBack()));
+        top.addView(icon(R.drawable.down,"Réduire le lecteur",52,12,WHITE,0,this::slideDown));
         TextView caption=text("À l’écoute",16,WHITE,true);caption.setGravity(Gravity.CENTER);stretch(top,caption);
         top.addView(icon(R.drawable.tracks,"Voir les morceaux",52,13,RED,0,()->go(SONGS)));
         add(body,top,0);
@@ -629,7 +697,7 @@ public class Player extends Activity {
                 if(user&&service.ready){clock.setText(time(n));if(!dragging)service.player.seekTo(n);}
             }
             public void onStartTrackingTouch(SeekBar b){dragging=true;}
-            public void onStopTrackingTouch(SeekBar b){dragging=false;if(service.ready)service.player.seekTo(b.getProgress());}
+            public void onStopTrackingTouch(SeekBar b){dragging=false;if(!minimizing&&service.ready)service.player.seekTo(b.getProgress());}
         });
         LinearLayout timeRow=box(true);clock=text("",13,DIM,false);end=text("",13,DIM,false);stretch(timeRow,clock);timeRow.addView(end);
         add(bottom,timeRow,0);

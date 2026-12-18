@@ -3,6 +3,9 @@ MUSIC SYNC – GUIDE DU LECTEUR
 Albums
 Touchez une pochette pour voir les morceaux. Le triangle rose en haut à droite lance la lecture de tout l’album.
 
+Lecteur en mode portrait
+Pour réduire le lecteur sans interrompre la musique, faites glisser votre doigt vers le bas depuis n’importe où sur le lecteur. Pour avancer ou reculer dans le morceau, faites glisser la barre de lecture à l’horizontale.
+
 Pochettes en plein écran
 Dans la barre grise en bas, touchez à gauche du titre pour revenir au morceau précédent ou à droite pour passer au morceau suivant.
 
