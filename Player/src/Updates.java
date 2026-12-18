@@ -115,14 +115,20 @@ public final class Updates extends JobService {
         boolean ready=valid(c,file,code,digest);
         if(!ready&&file.exists())file.delete();
         if(!manual&&now<s.getLong("later",0))return false;
-        if(manual&&ready){offer(c,true);return true;}
-        if(ready&&!manual){offer(c,false);return true;}
         long age=now-s.getLong("checked",0);
-        if(!manual&&age>=0&&age<DAY)return false;
         ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
-        if(!manual&&cm.isActiveNetworkMetered())return false;
+        if(!manual&&((age>=0&&age<DAY)||cm.isActiveNetworkMetered())){
+            if(ready)offer(c,false);
+            return ready;
+        }
         ByteArrayOutputStream data=new ByteArrayOutputStream();
-        get("https://raw.githubusercontent.com/"+REPO+"/android-dist/channel.json",data,4096);
+        try{
+            get("https://raw.githubusercontent.com/"+REPO+"/android-dist/channel.json",data,4096);
+        }catch(IOException offline){
+            if(!ready)throw offline;
+            offer(c,manual);
+            return true;
+        }
         JSONObject release=new JSONObject(data.toString("UTF-8"));
         int next=release.getInt("versionCode");
         if(next>installed(c)&&(!ready||next>code)){
