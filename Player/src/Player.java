@@ -471,8 +471,9 @@ public class Player extends Activity {
                     Artist artist=artists.get(s.artist.trim());
                     int n=artist.albums.size();
                     String count=n+(n==1?" album":" albums");
-                    ImageView portrait=art(56);cover(portrait,s);
+                    ImageView portrait=Portraits.circle(Player.this,dp(56));
                     portrait.setBackground(shape(PANEL,28));row.addView(portrait);
+                    if(!Portraits.bind(portrait,s.artist.trim()))cover(portrait,s);
                     LinearLayout labels=box(false);pad(labels,12,0);
                     add(labels,text(s.artist,18,WHITE,true),0);
                     add(labels,text(page==SEARCH?"Artiste · "+count:count,15,page==SEARCH?RED:DIM,false),2);
@@ -512,6 +513,14 @@ public class Player extends Activity {
                 row.setContentDescription("Écouter "+s.title+", "+s.artist+", "+s.album);
                 return row;
             }
+        });
+        if(results!=null)list.setOnItemLongClickListener((p,v,i,id)->{
+            if(i>=results.artistCount)return false;
+            Object source=((ViewGroup)v).getChildAt(0).getTag();
+            if(!(source instanceof String))return false;
+            try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse((String)source)));}
+            catch(ActivityNotFoundException ignored){}
+            return true;
         });
         list.setOnItemClickListener((p,v,i,id)->{
             int index=i-(intro==null?0:1);if(index<0)return;
