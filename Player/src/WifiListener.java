@@ -42,7 +42,7 @@ public final class WifiListener extends Service {
         channel.setSound(null,null);channel.enableVibration(false);channel.setShowBadge(false);
         nm.createNotificationChannel(channel);
         Notification n=new Notification.Builder(this,CHANNEL)
-            .setSmallIcon(R.drawable.wifi).setContentTitle("Music Sync")
+            .setSmallIcon(R.drawable.notification_note).setContentTitle("Music Sync")
             .setContentText("Synchronisation Wi-Fi activée")
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,Player.class),PendingIntent.FLAG_IMMUTABLE)).build();

@@ -161,7 +161,7 @@ public final class Updates extends JobService {
             }else if(nm.areNotificationsEnabled()){
                 nm.createNotificationChannel(new NotificationChannel("updates","Mises à jour",NotificationManager.IMPORTANCE_DEFAULT));
                 Intent intent=new Intent(c,Player.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                nm.notify(JOB,new Notification.Builder(c,"updates").setSmallIcon(R.drawable.music)
+                nm.notify(JOB,new Notification.Builder(c,"updates").setSmallIcon(R.drawable.notification_note)
                     .setContentTitle("Mise à jour de Music Sync")
                     .setContentText("Touchez ici pour installer la mise à jour.")
                     .setContentIntent(PendingIntent.getActivity(c,JOB,intent,PendingIntent.FLAG_IMMUTABLE))
