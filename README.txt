@@ -33,7 +33,8 @@ The PC uses IPv4 discovery over UDP 43827 and TLS over TCP 43827. A separate aut
 To update Windows, exit the old tray app before running the extracted new app. Update Android with an APK signed by the same key. This is a local test build, tested on Android 8.1. Newer Android storage and power-management behavior still needs physical-device testing.
 
 
-Optional MP3 test albums
+Automatic MP3 sync
+Right-click the Windows tray icon and enable “Sync all iTunes MP3s” to include current and future MP3 files anywhere under iTunes Media\Music. This setting is saved per PC. Disabling it leaves existing phone copies intact and restores the following list mode.
 Only MP3s explicitly listed in %LOCALAPPDATA%\MusicSync\extra-tracks.txt are included. Use UTF-8 and one Artist\Album\File.mp3 path per line, relative to iTunes Media\Music. Update both apps before using this feature. Removing an entry stops future copies and leaves existing tracks intact. The list and sample albums stay on this PC and are not bundled with the apps.
 Update both apps for Wi-Fi progress. The French Android player counts only missing tracks, giving each new track equal weight. It excludes existing files and size conflicts. The bar stays hidden when nothing needs copying.
 
