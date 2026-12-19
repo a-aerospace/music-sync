@@ -22,6 +22,9 @@ Recherche
 Saisissez le nom d’un artiste, d’un album ou d’un morceau. Les accents sont facultatifs.
 Les artistes et les albums apparaissent avant les morceaux. Touchez un artiste pour voir ses albums ou une pochette pour voir les morceaux. La flèche de retour vous ramène à votre recherche.
 
+Lecture aléatoire
+Dans Titres, touchez les flèches croisées en haut pour écouter tous les morceaux dans un ordre aléatoire. Le bouton devient rose. Touchez-le à nouveau pour revenir à l’ordre habituel sans interrompre le morceau. Choisir un album désactive la lecture aléatoire.
+
 Lecteur
 Touchez la petite pochette en bas de l’écran pour agrandir le lecteur. Le triangle lance la lecture. Les deux barres la mettent en pause. Les flèches permettent de changer de morceau. Utilisez les boutons du téléphone pour régler le volume.
 Sur l’écran verrouillé, touchez le triangle pour reprendre le morceau. Après 10 minutes de pause, les commandes disparaissent. Ouvrez alors Music Sync pour reprendre la lecture.
