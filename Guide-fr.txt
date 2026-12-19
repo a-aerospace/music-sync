@@ -24,7 +24,7 @@ Les artistes et les albums apparaissent avant les morceaux. Touchez un artiste p
 
 Lecteur
 Touchez la petite pochette en bas de l’écran pour agrandir le lecteur. Le triangle lance la lecture. Les deux barres la mettent en pause. Les flèches permettent de changer de morceau. Utilisez les boutons du téléphone pour régler le volume.
-Sur l’écran verrouillé, touchez le triangle pour reprendre le morceau à l’endroit où vous l’avez mis en pause. Pour fermer les commandes, développez la notification de lecture et touchez « Arrêter » si cette option est affichée.
+Sur l’écran verrouillé, touchez le triangle pour reprendre le morceau. Après 10 minutes de pause, les commandes disparaissent. Ouvrez alors Music Sync pour reprendre la lecture.
 
 Wi-Fi
 La synchronisation se fait automatiquement quand le PC est allumé, que votre session Windows est ouverte et que les deux appareils sont sur le même réseau. Pour lancer une vérification, touchez le symbole Wi-Fi en haut à droite, puis « Synchroniser ». Vous pouvez écouter les morceaux téléchargés sans connexion.

@@ -35,8 +35,32 @@ public class Playback extends Service {
     AudioFocusRequest focus;
     final AudioAttributes attributes=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+    static final long PAUSE_TIMEOUT_MS=10L*60*1000;
+    final Handler timer=new Handler(Looper.getMainLooper());
+    long hideAt;
+    final Runnable expire=this::checkTimeout;
+    void cancelTimeout(){
+        timer.removeCallbacks(expire);
+        hideAt=0;
+    }
+    void scheduleTimeout(){
+        cancelTimeout();
+        hideAt=SystemClock.elapsedRealtime()+PAUSE_TIMEOUT_MS;
+        timer.postDelayed(expire,PAUSE_TIMEOUT_MS);
+    }
+    void checkTimeout(){
+        if(hideAt==0||playing||loading)return;
+        // Handler delays exclude deep sleep. Count that time when the screen wakes.
+        long remaining=hideAt-SystemClock.elapsedRealtime();
+        timer.removeCallbacks(expire);
+        if(remaining>0)timer.postDelayed(expire,remaining);
+        else hideControls();
+    }
     final BroadcastReceiver unplug=new BroadcastReceiver(){
-        public void onReceive(Context c,Intent i){pause();}
+        public void onReceive(Context c,Intent i){
+            if(Intent.ACTION_SCREEN_ON.equals(i.getAction()))checkTimeout();
+            else pause();
+        }
     };
     public void onCreate(){
         super.onCreate();
@@ -54,6 +78,7 @@ public class Playback extends Service {
             public void onSkipToPrevious(){step(-1);}
         });
         IntentFilter filter=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(unplug,filter,RECEIVER_NOT_EXPORTED);
         else registerReceiver(unplug,filter);
     }
@@ -91,6 +116,7 @@ public class Playback extends Service {
         if(begin())startAudio();
     }
     boolean begin(){
+        cancelTimeout();
         error=null;
         startService(new Intent(this,Playback.class));
         foreground=true;
@@ -98,7 +124,7 @@ public class Playback extends Service {
         update();
         if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){
             error="Audio indisponible. Réessayez.";
-            if(ready)update();else stopPlayback();
+            if(ready){update();scheduleTimeout();}else stopPlayback();
             return false;
         }
         return true;
@@ -138,12 +164,17 @@ public class Playback extends Service {
         if(loading)release();
         if(playing){player.pause();playing=false;}
         audio.abandonAudioFocusRequest(focus);
-        // Keep the active session and the prepared player so Play resumes in place.
         update();
+        scheduleTimeout();
     }
     void stopPlayback(){
         release();
         audio.abandonAudioFocusRequest(focus);
+        hideControls();
+    }
+    void hideControls(){
+        // A bound player can still resume in place after the notification expires.
+        cancelTimeout();
         session.setPlaybackState(new PlaybackState.Builder().setState(PlaybackState.STATE_STOPPED,0,0).build());
         session.setActive(false);
         if(foreground){stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;stopSelf();}
@@ -186,6 +217,7 @@ public class Playback extends Service {
         return START_NOT_STICKY;
     }
     public void onDestroy(){
+        cancelTimeout();
         unregisterReceiver(unplug);release();audio.abandonAudioFocusRequest(focus);session.release();super.onDestroy();
     }
 }
