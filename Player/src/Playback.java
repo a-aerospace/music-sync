@@ -24,6 +24,24 @@ public class Playback extends Service {
     class Link extends Binder { Playback get(){return Playback.this;} }
     public IBinder onBind(Intent i){return new Link();}
     List<Song> songs=Collections.emptyList();
+    ArrayList<Song> shuffled;
+    List<Song> queue(){return shuffled==null?songs:shuffled;}
+    void toggleShuffle(){
+        if(songs.isEmpty())return;
+        if(shuffled!=null){
+            shuffled=null;
+            update();
+            return;
+        }
+        albumOnly=null;
+        shuffled=new ArrayList<>(songs);
+        Collections.shuffle(shuffled);
+        int i=index();
+        if((playing||loading||ready)&&i>=0){
+            Collections.swap(shuffled,0,i);
+            if(!playing&&!loading)resumeSong();else update();
+        }else startSong(shuffled.get(0));
+    }
     Song current;
     String albumOnly;
     Runnable changed;
@@ -83,11 +101,26 @@ public class Playback extends Service {
         else registerReceiver(unplug,filter);
     }
     int index(){
-        if(current!=null)for(int n=0;n<songs.size();n++)if(current.uri.equals(songs.get(n).uri))return n;
+        List<Song> order=queue();
+        if(current!=null)for(int n=0;n<order.size();n++)if(current.uri.equals(order.get(n).uri))return n;
         return -1;
     }
     void library(List<Song> list){
         songs=list;
+        if(shuffled!=null){
+            // Keep playback history across rescans and append new tracks in random order.
+            Map<Uri,Song> remaining=new HashMap<>();
+            for(Song s:list)remaining.put(s.uri,s);
+            ArrayList<Song> order=new ArrayList<>();
+            for(Song s:shuffled){
+                Song fresh=remaining.remove(s.uri);
+                if(fresh!=null)order.add(fresh);
+            }
+            ArrayList<Song> added=new ArrayList<>(remaining.values());
+            Collections.shuffle(added);
+            order.addAll(added);
+            shuffled=order.isEmpty()?null:order;
+        }
         if(!playing && !loading && index()<0){
             if(foreground)stopPlayback();else release();
             current=null;albumOnly=null;
@@ -97,11 +130,12 @@ public class Playback extends Service {
         }
     }
     void step(int direction){
-        if(songs.isEmpty())return;
+        List<Song> order=queue();
+        if(order.isEmpty())return;
         int i=index();
-        for(int k=0;k<songs.size();k++){
-            i=Math.floorMod(i+direction,songs.size());
-            if(albumOnly==null||albumOnly.equals(songs.get(i).key)){startSong(songs.get(i));return;}
+        for(int k=0;k<order.size();k++){
+            i=Math.floorMod(i+direction,order.size());
+            if(albumOnly==null||albumOnly.equals(order.get(i).key)){startSong(order.get(i));return;}
         }
         select(songs.get(0));
     }
@@ -129,8 +163,16 @@ public class Playback extends Service {
         }
         return true;
     }
-    void selectAlbum(Song song){albumOnly=song.key;startSong(song);}
-    void select(Song song){albumOnly=null;startSong(song);}
+    void selectAlbum(Song song){shuffled=null;albumOnly=song.key;startSong(song);}
+    void select(Song song){
+        albumOnly=null;
+        if(shuffled!=null){
+            shuffled.removeIf(s->s.uri.equals(song.uri));
+            Collections.shuffle(shuffled);
+            shuffled.add(0,song);
+        }
+        startSong(song);
+    }
     void startSong(Song song){
         release();
         current=song;
@@ -143,8 +185,9 @@ public class Playback extends Service {
         player.setOnCompletionListener(p->{
             if(player!=p)return;
             int i=index();
-            if(i>=0 && i+1<songs.size() && (albumOnly==null||albumOnly.equals(songs.get(i+1).key)))step(1);
-            else stopPlayback();
+            List<Song> order=queue();
+            if(i>=0 && i+1<order.size() && (albumOnly==null||albumOnly.equals(order.get(i+1).key)))step(1);
+            else {shuffled=null;stopPlayback();}
         });
         player.setOnErrorListener((p,a,b)->{if(player==p)failed();return true;});
         try {player.setDataSource(this,song.uri);player.prepareAsync();}

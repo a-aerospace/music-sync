@@ -47,7 +47,7 @@ public class Player extends Activity {
     final TreeMap<String,Artist> artists=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     TextView wifiState,miniTitle,miniArtist,nowTitle,nowArtist,clock,end;
     ImageView miniArt,nowArt;
-    ImageButton miniPlay,bigPlay;
+    ImageButton miniPlay,bigPlay,shuffle;
     SeekBar progress;
     ListView list;
     EditText search;
@@ -319,6 +319,7 @@ public class Player extends Activity {
         syncBar.setContentDescription(label);
     }
     void draw(){
+        shuffle=null;
         flow=null;
         layout.removeAllViews();miniPlay=null;mini=null;bigPlay=null;progress=null;list=null;wifiState=null;search=null;dragging=false;
         if(loaded&&((page==DETAIL&&!groups.containsKey(albumKey))||(page==NOW&&!music())))page=ALBUMS;
@@ -372,6 +373,10 @@ public class Player extends Activity {
         LinearLayout h=box(true);h.setPadding(dp(nested?4:16),dp(4),dp(6),dp(4));
         if(nested)h.addView(icon(R.drawable.back,"Retour",50,12,RED,0,()->goBack()));
         TextView t=text(name,nested?18:25,WHITE,true);stretch(h,t);
+        if(page==SONGS&&music()){
+            shuffle=icon(R.drawable.shuffle,"Lecture aléatoire",52,12,RED,0,()->service.toggleShuffle());
+            h.addView(shuffle);
+        }
         if(!nested)h.addView(icon(R.drawable.wifi,"Synchronisation Wi-Fi",52,11,RED,0,()->go(WIFI)));
         add(body,h,0);
     }
@@ -743,6 +748,14 @@ public class Player extends Activity {
     void update(){
         if(!music())return;
         if(flow!=null)flow.playbackChanged();
+        if(shuffle!=null){
+            boolean enabled=service.shuffled!=null;
+            shuffle.setSelected(enabled);
+            shuffle.setColorFilter(enabled?BG:RED);
+            shuffle.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x50ffffff),
+                shape(enabled?RED:0,26),null));
+            shuffle.setContentDescription(enabled?"Désactiver la lecture aléatoire":"Lecture aléatoire");
+        }
         Playback.Song s=service.current;
         boolean active=service.playing||service.loading;
         ImageButton toggle=bigPlay!=null?bigPlay:miniPlay;
