@@ -693,7 +693,22 @@ public class Player extends Activity {
         TextView caption=text("À l’écoute",16,WHITE,true);caption.setGravity(Gravity.CENTER);stretch(top,caption);
         top.addView(icon(R.drawable.tracks,"Voir les morceaux",52,13,RED,0,()->go(SONGS)));
         add(body,top,0);
-        ScrollView content=new ScrollView(this);stretch(body,content);
+        ScrollView content=new ScrollView(this){
+            @Override protected void onMeasure(int w,int h){
+                super.onMeasure(w,h);
+                View panel=getChildAt(0);
+                View cover=((ViewGroup)panel).getChildAt(0);
+                ViewGroup.LayoutParams size=cover.getLayoutParams();
+                int labels=panel.getMeasuredHeight()-cover.getMeasuredHeight();
+                int side=Math.min(dp(390),Math.min(getMeasuredWidth()-dp(40),
+                    Math.max(dp(115),getMeasuredHeight()-labels)));
+                if(side>0&&side!=size.height){
+                    size.width=size.height=side;
+                    cover.forceLayout();panel.forceLayout();
+                    super.onMeasure(w,h);
+                }
+            }
+        };stretch(body,content);
         LinearLayout panel=box(false);pad(panel,20,4);content.addView(panel);
         nowArt=art(Math.min(width-40,Math.max(115,Math.min(height-338,390))));panel.addView(nowArt);
         nowTitle=text("",21,WHITE,true);nowTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);

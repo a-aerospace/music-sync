@@ -104,9 +104,21 @@ public class Wireless extends JobService {
         },"MusicSync").start();
         return true;
     }
-    static KeyStore keys() throws Exception{
+    static KeyStore keys(boolean newPair) throws Exception{
         KeyStore k=KeyStore.getInstance("AndroidKeyStore");k.load(null);
-        if(!k.containsAlias(ALIAS)){
+        // Keep the certificate pinned by a paired PC. New pairings on Keystore2
+        // use ECDSA because Conscrypt's RSA operation can reject the old key.
+        if(newPair&&Build.VERSION.SDK_INT>=31){
+            if(!k.containsAlias(ALIAS)||!"EC".equals(k.getCertificate(ALIAS).getPublicKey().getAlgorithm())){
+                KeyPairGenerator gen=KeyPairGenerator.getInstance("EC","AndroidKeyStore");
+                gen.initialize(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY)
+                    .setAlgorithmParameterSpec(new java.security.spec.ECGenParameterSpec("secp256r1"))
+                    // Conscrypt supplies the already hashed TLS handshake.
+                    .setDigests(KeyProperties.DIGEST_NONE,KeyProperties.DIGEST_SHA256,
+                        KeyProperties.DIGEST_SHA384,KeyProperties.DIGEST_SHA512).build());
+                gen.generateKeyPair();k.load(null);
+            }
+        }else if(!k.containsAlias(ALIAS)){
             KeyPairGenerator gen=KeyPairGenerator.getInstance("RSA","AndroidKeyStore");
             gen.initialize(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY)
                 .setKeySize(2048).setDigests("SHA-256","SHA-384","SHA-512")
@@ -128,7 +140,7 @@ public class Wireless extends JobService {
         for(LinkAddress a:props.getLinkAddresses())if(a.getAddress() instanceof Inet4Address && a.getAddress().isSiteLocalAddress())address=a.getAddress();
         if(address==null){report("Adresse Wi-Fi introuvable.");return;}
         report("Recherche du PC…");
-        KeyStore store=keys();
+        KeyStore store=keys(pair&&!paired(c));
         MessageDigest hash=MessageDigest.getInstance("SHA-256");
         byte[] fingerprint=hash.digest(store.getCertificate(ALIAS).getEncoded());
         String pin=hex(fingerprint).substring(0,16).replaceAll("(.{4})(?!$)","$1 ");
