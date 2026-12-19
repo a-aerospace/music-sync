@@ -87,7 +87,7 @@ final class AlbumFlow extends View {
     Playback.Song first(int index){return albums.get(index).get(0);}
     boolean currentAlbum(int index){
         Playback service=host.service;
-        return service!=null&&service.foreground&&service.current!=null
+        return service!=null&&(service.foreground||service.ready)&&service.current!=null
             &&first(index).key.equals(service.current.key);
     }
     void addTrackButton(int direction){
@@ -103,8 +103,9 @@ final class AlbumFlow extends View {
     void playbackChanged(){
         Playback service=host.service;
         boolean active=service.playing||service.loading;
-        bar.setVisibility(service.foreground?VISIBLE:GONE);
-        if(service.foreground&&!TextUtils.equals(title.getText(),service.current.title))
+        boolean show=service.foreground||service.ready;
+        bar.setVisibility(show?VISIBLE:GONE);
+        if(show&&!TextUtils.equals(title.getText(),service.current.title))
             title.setText(service.current.title);
         if(service.error!=null){feedback=null;invalidate();}
         String action=currentAlbum(selected)?(active?"Mettre en pause":"Reprendre la lecture"):"Écouter depuis le début";
