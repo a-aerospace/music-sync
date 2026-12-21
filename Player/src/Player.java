@@ -1,5 +1,8 @@
 package ca.musicsync.player;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
@@ -268,6 +271,7 @@ public class Player extends Activity {
     }
     protected void onPause(){handler.removeCallbacks(ticker);if(Wireless.screen==this)Wireless.screen=null;super.onPause();}
     protected void onDestroy(){
+        if(expansion!=null)expansion.cancel();
         if(updateDialog!=null)updateDialog.dismiss();
         generation++;handler.removeCallbacksAndMessages(null);
         if(observing)getContentResolver().unregisterContentObserver(observer);
@@ -330,6 +334,7 @@ public class Player extends Activity {
         syncBar.setContentDescription(label);
     }
     void draw(){
+        if(expansion!=null)expansion.cancel();
         slidingDown=false;
         pages=contentLayer=null;libraryLayer=libraryBody=null;scrolling=null;nav=null;
         shuffle=null;
@@ -443,7 +448,7 @@ public class Player extends Activity {
         LinearLayout lines=box(false);pad(lines,8,0);
         miniTitle=limited(text("",16,WHITE,true),1);miniArtist=limited(text("",14,DIM,false),1);
         add(lines,miniTitle,0);add(lines,miniArtist,0);stretch(info,lines);
-        action(info,"Ouvrir le lecteur",0,10,()->go(NOW));info.setMinimumHeight(dp(50));stretch(mini,info);
+        action(info,"Ouvrir le lecteur",0,10,this::expandMini);info.setMinimumHeight(dp(50));stretch(mini,info);
         miniPlay=icon(R.drawable.play,"Lecture",50,12,WHITE,0,()->service.toggle());mini.addView(miniPlay);
         mini.addView(icon(R.drawable.next,"Morceau suivant",50,11,WHITE,0,()->service.step(1)));
         mini.setClickable(true);
@@ -671,7 +676,7 @@ public class Player extends Activity {
     View swipePanel;
     boolean slidingDown;
     @Override public boolean dispatchTouchEvent(MotionEvent event){
-        if(slidingDown)return true;
+        if(slidingDown||expansion!=null)return true;
         int action=event.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
             checkingSwipe=!landscape&&page==NOW&&bigPlay!=null;
@@ -718,6 +723,43 @@ public class Player extends Activity {
         return super.dispatchTouchEvent(event);
     }
 
+    ValueAnimator expansion;
+    void expandMini(){
+        if(page==NOW||mini==null||!music())return;
+        Rect start=new Rect();
+        mini.getDrawingRect(start);
+        pages.offsetDescendantRectToMyCoords(mini,start);
+        go(NOW);
+        if(start.isEmpty()||!ValueAnimator.areAnimatorsEnabled())return;
+
+        // Lay out at full size once. Only move and reveal the cached panel.
+        View panel=body;
+        int w=pages.getWidth(),h=pages.getHeight();
+        Rect clip=new Rect(0,0,w,h);
+        panel.setTranslationY(start.top);
+        panel.setLayerType(panel.isHardwareAccelerated()?View.LAYER_TYPE_HARDWARE:View.LAYER_TYPE_SOFTWARE,null);
+        expansion=ValueAnimator.ofFloat(0,1);
+        expansion.setDuration(240);
+        expansion.setInterpolator(new android.view.animation.DecelerateInterpolator(1.25f));
+        expansion.addUpdateListener(a->{
+            float remaining=1-a.getAnimatedFraction();
+            int y=Math.round(start.top*remaining);
+            panel.setTranslationY(y);
+            clip.set(Math.round(start.left*remaining),0,w-Math.round((w-start.right)*remaining),
+                h-y-Math.round((h-start.bottom)*remaining));
+            panel.setClipBounds(clip);
+        });
+        expansion.addListener(new AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(Animator a){
+                panel.setClipBounds(null);
+                panel.setTranslationY(0);
+                panel.setLayerType(View.LAYER_TYPE_NONE,null);
+                expansion=null;
+            }
+        });
+        expansion.start();
+    }
+
     void openPlayer(){
         page=NOW;
         libraryLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -729,6 +771,7 @@ public class Player extends Activity {
     }
     void slideDown(){
         if(slidingDown||page!=NOW||bigPlay==null)return;
+        if(expansion!=null)expansion.end();
         slidingDown=true;
         View panel=body;
         panel.animate().cancel();
