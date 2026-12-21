@@ -40,6 +40,9 @@ public class Player extends Activity {
     String centeredAlbum;
     AlbumFlow flow;
     LinearLayout layout,body,mini,nav;
+    FrameLayout pages,contentLayer;
+    LinearLayout libraryLayer,libraryBody;
+    AbsListView scrolling;
     int page,previous,origin,generation,width,height,columns;
     String albumKey="",query="";
     String artistKey="";
@@ -192,6 +195,7 @@ public class Player extends Activity {
     }
     void goBack(){
         if(flow!=null){moveTaskToBack(true);return;}
+        if(page==NOW&&bigPlay!=null){slideDown();return;}
         if(page==NOW||page==WIFI){page=previous;draw();}
         else if(page==DETAIL){page=origin;showKeyboard=false;draw();}
         else if(page==ARTIST){page=artistOrigin;showKeyboard=false;draw();}
@@ -206,7 +210,14 @@ public class Player extends Activity {
     }
     void go(int dest){
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(),0);
+        if(dest==NOW&&page==NOW)return;
         if(dest==NOW||dest==WIFI)previous=page;
+        if(dest==NOW&&mini!=null){
+            showKeyboard=false;
+            if(search!=null)search.clearFocus();
+            openPlayer();
+            return;
+        }
         if(dest==DETAIL && page!=NOW)origin=page;
         if(dest==ARTIST)artistOrigin=page;
         showKeyboard=dest==SEARCH;
@@ -319,11 +330,11 @@ public class Player extends Activity {
         syncBar.setContentDescription(label);
     }
     void draw(){
+        slidingDown=false;
+        pages=contentLayer=null;libraryLayer=libraryBody=null;scrolling=null;nav=null;
         shuffle=null;
         flow=null;
         layout.removeAllViews();miniPlay=null;mini=null;bigPlay=null;progress=null;list=null;wifiState=null;search=null;dragging=false;
-        if(loaded&&((page==DETAIL&&!groups.containsKey(albumKey))||(page==NOW&&!music())))page=ALBUMS;
-        if(loaded&&page==ARTIST&&!artists.containsKey(artistKey))page=ARTISTS;
         if(syncPanel==null)makeTransferPanel();
         if(landscape&&allowed()&&!loaded)return;
         if(landscape&&music()&&!groups.isEmpty()){
@@ -336,9 +347,34 @@ public class Player extends Activity {
             return;
         }
         add(layout,syncPanel,0);showTransfer();
-        body=box(false);stretch(layout,body);
-        if(page==WIFI){wifiPage();return;}
-        if(page==NOW&&music()){now();return;}
+        // Rebuild the underlying page first after a rotation or library refresh.
+        boolean restorePlayer=page==NOW&&music()&&!groups.isEmpty();
+        if(restorePlayer)page=previous;
+        if(loaded&&((page==DETAIL&&!groups.containsKey(albumKey))||(page==NOW&&!music())))page=ALBUMS;
+        if(loaded&&page==ARTIST&&!artists.containsKey(artistKey))page=ARTISTS;
+        if(page==WIFI){body=box(false);stretch(layout,body);wifiPage();return;}
+        pages=new FrameLayout(this);stretch(layout,pages);
+        libraryLayer=box(false);pages.addView(libraryLayer,FULL,FULL);
+        contentLayer=new FrameLayout(this){
+            @Override protected void onMeasure(int w,int h){
+                // Let rows pass behind the floating controls, but leave room to
+                // scroll the final row completely above them at any font size.
+                if(scrolling!=null&&mini!=null){
+                    int inset=0;
+                    if(mini.getVisibility()!=GONE){
+                        measureChildWithMargins(mini,w,0,h,0);
+                        inset=mini.getMeasuredHeight()+dp(13);
+                    }
+                    int bottom=inset+(scrolling instanceof GridView?dp(6):0);
+                    if(scrolling.getPaddingBottom()!=bottom)
+                        scrolling.setPadding(scrolling.getPaddingLeft(),scrolling.getPaddingTop(),
+                            scrolling.getPaddingRight(),bottom);
+                }
+                super.onMeasure(w,h);
+            }
+        };
+        stretch(libraryLayer,contentLayer);
+        body=libraryBody=box(false);contentLayer.addView(body,FULL,FULL);
         if(!music()||groups.isEmpty()){
             header("Musique",false);
             ScrollView sv=new ScrollView(this);stretch(body,sv);
@@ -367,7 +403,8 @@ public class Player extends Activity {
         else if(page==SEARCH)searchPage();
         else if(page==SONGS){header("Morceaux",false);songList(service.songs,false,null);}
         else {header("Albums",false);albums(new ArrayList<>(groups.values()));}
-        miniPlayer();tabs();update();
+        miniPlayer();tabs();
+        if(restorePlayer){previous=page;openPlayer();}else update();
     }
     void header(String name,boolean nested){
         LinearLayout h=box(true);h.setPadding(dp(nested?4:16),dp(4),dp(6),dp(4));
@@ -398,7 +435,7 @@ public class Player extends Activity {
             float weight=Math.max(dp(52),t.getPaint().measureText(labels[i])+dp(6));
             nav.addView(item,new LinearLayout.LayoutParams(0,WRAP,weight));
         }
-        add(layout,nav,0);
+        add(libraryLayer,nav,0);
     }
     void miniPlayer(){
         mini=box(true);pad(mini,8,7);mini.setBackground(shape(PANEL,15));
@@ -409,8 +446,10 @@ public class Player extends Activity {
         action(info,"Ouvrir le lecteur",0,10,()->go(NOW));info.setMinimumHeight(dp(50));stretch(mini,info);
         miniPlay=icon(R.drawable.play,"Lecture",50,12,WHITE,0,()->service.toggle());mini.addView(miniPlay);
         mini.addView(icon(R.drawable.next,"Morceau suivant",50,11,WHITE,0,()->service.step(1)));
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(FULL,WRAP);
-        p.setMargins(dp(10),dp(5),dp(10),dp(8));layout.addView(mini,p);
+        mini.setClickable(true);
+        mini.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(FULL,WRAP,Gravity.BOTTOM);
+        p.setMargins(dp(10),0,dp(10),dp(8));contentLayer.addView(mini,p);
     }
     String artist(List<Playback.Song> group){
         String name=group.get(0).artist;
@@ -419,6 +458,7 @@ public class Player extends Activity {
     }
     void albums(ArrayList<List<Playback.Song>> albums){
         GridView grid=new GridView(this);
+        scrolling=grid;
         float scale=getResources().getConfiguration().fontScale;
         columns=albums.size()==1?1:Math.max(1,Math.min(5,(int)((width-16)/Math.max(145,115*scale))));
         grid.setNumColumns(columns);grid.setHorizontalSpacing(dp(14));grid.setVerticalSpacing(dp(18));
@@ -464,6 +504,8 @@ public class Player extends Activity {
     }
     void songList(List<Playback.Song> items,boolean numbered,View intro,SearchResults results){
         list=new ListView(this);list.setDivider(new ColorDrawable(0xff35353c));list.setDividerHeight(dp(1));
+        scrolling=list;list.setClipToPadding(false);
+        boolean searching=page==SEARCH;
         if(intro!=null)list.addHeaderView(intro,null,false);
         list.setAdapter(new BaseAdapter(){
             public int getCount(){return items.size();}
@@ -481,7 +523,7 @@ public class Player extends Activity {
                     if(!Portraits.bind(portrait,s.artist.trim()))cover(portrait,s);
                     LinearLayout labels=box(false);pad(labels,12,0);
                     add(labels,text(s.artist,18,WHITE,true),0);
-                    add(labels,text(page==SEARCH?"Artiste · "+count:count,15,page==SEARCH?RED:DIM,false),2);
+                    add(labels,text(searching?"Artiste · "+count:count,15,searching?RED:DIM,false),2);
                     stretch(row,labels);
                     ImageView arrow=new ImageView(Player.this);
                     arrow.setImageResource(R.drawable.back);arrow.setRotation(180);arrow.setColorFilter(DIM);
@@ -676,19 +718,30 @@ public class Player extends Activity {
         return super.dispatchTouchEvent(event);
     }
 
+    void openPlayer(){
+        page=NOW;
+        libraryLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        body=box(false);
+        body.setClickable(true);
+        body.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        pages.addView(body,FULL,FULL);
+        now();
+    }
     void slideDown(){
         if(slidingDown||page!=NOW||bigPlay==null)return;
         slidingDown=true;
         View panel=body;
         panel.animate().cancel();
-        // Reveal the previous page underneath the outgoing player.
-        FrameLayout.LayoutParams bounds=new FrameLayout.LayoutParams(panel.getWidth(),panel.getHeight());
-        bounds.topMargin=panel.getTop();
-        goBack();
-        root.addView(panel,bounds);
         panel.animate().translationY(panel.getHeight()).setDuration(230)
             .setInterpolator(new android.view.animation.DecelerateInterpolator())
-            .withEndAction(()->{root.removeView(panel);slidingDown=false;}).start();
+            .withEndAction(()->{
+                if(panel!=body)return;
+                pages.removeView(panel);
+                body=libraryBody;page=previous;slidingDown=false;
+                bigPlay=null;progress=null;nowArt=null;nowTitle=nowArtist=clock=end=null;
+                libraryLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                update();
+            }).start();
     }
 
     void now(){
@@ -758,8 +811,8 @@ public class Player extends Activity {
         }
         Playback.Song s=service.current;
         boolean active=service.playing||service.loading;
-        ImageButton toggle=bigPlay!=null?bigPlay:miniPlay;
-        if(toggle!=null){toggle.setImageResource(active?R.drawable.pause:R.drawable.play);toggle.setContentDescription(active?"Pause":"Lecture");}
+        for(ImageButton toggle:new ImageButton[]{miniPlay,bigPlay})
+            if(toggle!=null){toggle.setImageResource(active?R.drawable.pause:R.drawable.play);toggle.setContentDescription(active?"Pause":"Lecture");}
         if(mini!=null){
             miniTitle.setText(s.title);miniArtist.setText(s.artist);cover(miniArt,s);
             mini.getChildAt(0).setContentDescription("Ouvrir le lecteur, "+s.title+", "+s.artist);
