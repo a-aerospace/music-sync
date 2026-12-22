@@ -175,7 +175,8 @@ public class Player extends Activity {
             artistKey=state.getString("artist","");artistOrigin=state.getInt("artistOrigin",ARTISTS);
             if(landscape)centeredAlbum=state.getString("centeredAlbum");
         }
-        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,()->goBack());
+        if(Build.VERSION.SDK_INT>=34)registerBackAnimation();
+        else if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,()->goBack());
         draw();bindService(new Intent(this,Playback.class),connection,BIND_AUTO_CREATE);
     }
     public void onBackPressed(){goBack();}
@@ -196,6 +197,8 @@ public class Player extends Activity {
         if(focused&&flow!=null)immersive();
     }
     void goBack(){
+        if(backMotion!=null)return;
+        if(canReveal()){settleBack(true);return;}
         if(flow!=null){moveTaskToBack(true);return;}
         if(page==NOW&&bigPlay!=null){slideDown();return;}
         if(page==NOW||page==WIFI){page=previous;draw();}
@@ -223,6 +226,11 @@ public class Player extends Activity {
         if(dest==DETAIL && page!=NOW)origin=page;
         if(dest==ARTIST)artistOrigin=page;
         showKeyboard=dest==SEARCH;
+        if(pages!=null&&(dest==ARTIST||dest==DETAIL||dest==WIFI)){
+            if(search!=null)search.clearFocus();
+            pushPage(dest);
+            return;
+        }
         page=dest;draw();
     }
     boolean allowed(){return checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;}
@@ -333,6 +341,8 @@ public class Player extends Activity {
         syncBar.setContentDescription(label);
     }
     void draw(){
+        resetBack();
+        history.clear();
         if(expansion!=null)expansion.cancel();
         minimizing=checkingSwipe=false;
         swipePanel=null;
@@ -357,7 +367,11 @@ public class Player extends Activity {
         if(restorePlayer)page=previous;
         if(loaded&&((page==DETAIL&&!groups.containsKey(albumKey))||(page==NOW&&!music())))page=ALBUMS;
         if(loaded&&page==ARTIST&&!artists.containsKey(artistKey))page=ARTISTS;
-        if(page==WIFI){body=box(false);stretch(layout,body);wifiPage();return;}
+        boolean restoreWifi=page==WIFI;
+        if(restoreWifi)page=previous;
+        int target=page;
+        if(page==DETAIL)page=origin;
+        if(page==ARTIST)page=artistOrigin;
         pages=new FrameLayout(this);stretch(layout,pages);
         libraryLayer=box(false);pages.addView(libraryLayer,FULL,FULL);
         contentLayer=new FrameLayout(this){
@@ -389,8 +403,18 @@ public class Player extends Activity {
             add(empty,text(!allowed()?"Autorisez l’accès aux morceaux de ce téléphone.":"Ajoutez votre musique depuis votre ordinateur.",17,DIM,false),12);
             if(!allowed())add(empty,button("Autoriser",()->access()),16);
             else if(loaded){add(empty,button("Synchroniser par Wi-Fi",()->go(WIFI)),16);add(empty,button("Actualiser",()->load()),12);}
+            page=target;
+            if(restoreWifi)pushPage(WIFI);
             return;
         }
+        libraryPage();
+        if((target==ARTIST||target==DETAIL&&origin==ARTIST)&&artists.containsKey(artistKey))pushPage(ARTIST);
+        if(target==DETAIL&&groups.containsKey(albumKey))pushPage(DETAIL);
+        miniPlayer();tabs();
+        if(restorePlayer){previous=page;openPlayer();}else update();
+        if(restoreWifi)pushPage(WIFI);
+    }
+    void libraryPage(){
         if(page==DETAIL)detail();
         else if(page==ARTISTS){
             header("Artistes",false);
@@ -408,8 +432,52 @@ public class Player extends Activity {
         else if(page==SEARCH)searchPage();
         else if(page==SONGS){header("Morceaux",false);songList(service.songs,false,null);}
         else {header("Albums",false);albums(new ArrayList<>(groups.values()));}
-        miniPlayer();tabs();
-        if(restorePlayer){previous=page;openPlayer();}else update();
+    }
+
+    // Retain only the parent views of the current drill-down. The player and
+    // tab bar stay outside the sliding content, even during a cancelled swipe.
+    final class ParentPage {
+        final int id=page;
+        final LinearLayout view=body;
+        final ListView rows=list;
+        final AbsListView scroll=scrolling;
+        final EditText field=search;
+        final ImageButton mix=shuffle;
+    }
+    final Deque<ParentPage> history=new ArrayDeque<>();
+    void pushPage(int dest){
+        history.push(new ParentPage());
+        View under=dest==WIFI?libraryLayer:body;
+        under.setVisibility(View.INVISIBLE);
+        under.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        page=dest;
+        body=box(false);body.setBackgroundColor(BG);
+        body.setClickable(true);
+        body.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if(dest==WIFI){
+            pages.addView(body,FULL,FULL);
+            wifiPage();
+        }else{
+            libraryBody=body;
+            list=null;scrolling=null;search=null;shuffle=null;
+            contentLayer.addView(body,mini==null?-1:contentLayer.indexOfChild(mini),
+                new FrameLayout.LayoutParams(FULL,FULL));
+            libraryPage();
+        }
+    }
+    boolean canReveal(){
+        return flow==null&&!history.isEmpty()&&(page==ARTIST||page==DETAIL||page==WIFI);
+    }
+    View behind(){return page==WIFI?libraryLayer:history.peek().view;}
+    void popPage(){
+        ParentPage parent=history.pop();
+        if(page==WIFI){
+            pages.removeView(body);
+            wifiState=syncButton=disconnect=null;instant=null;
+        }else contentLayer.removeView(body);
+        page=parent.id;body=libraryBody=parent.view;
+        list=parent.rows;scrolling=parent.scroll;search=parent.field;shuffle=parent.mix;
+        update();
     }
     void header(String name,boolean nested){
         LinearLayout h=box(true);h.setPadding(dp(nested?4:16),dp(4),dp(6),dp(4));
@@ -672,13 +740,108 @@ public class Player extends Activity {
         }
     }
 
+    boolean edgeCandidate,edgeDragging,systemBack;
+    float edgeX,edgeY;
+    long edgeStart;
+    ValueAnimator backMotion;
+    void resetBack(){
+        edgeCandidate=edgeDragging=systemBack=false;
+        if(backMotion!=null){
+            backMotion.removeAllListeners();
+            backMotion.cancel();backMotion=null;
+        }
+    }
+    void revealBack(float amount){
+        View parent=behind();
+        parent.setVisibility(View.VISIBLE);
+        float width=body.getWidth(),x=Math.min(width,Math.max(0,amount));
+        parent.setTranslationX((x-width)*.18f);
+        body.setTranslationX(x);
+    }
+    void settleBack(boolean commit){
+        if(!canReveal()||backMotion!=null)return;
+        edgeDragging=edgeCandidate=false;
+        float from=body.getTranslationX(),to=commit?body.getWidth():0;
+        backMotion=ValueAnimator.ofFloat(from,to);
+        backMotion.setDuration(Math.max(95,Math.round(245*Math.abs(to-from)/Math.max(1,body.getWidth()))));
+        backMotion.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
+        backMotion.addUpdateListener(a->revealBack(from+(to-from)*a.getAnimatedFraction()));
+        backMotion.addListener(new AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(Animator a){
+                backMotion=null;
+                View parent=behind();
+                parent.setTranslationX(0);
+                body.setTranslationX(0);
+                if(commit){
+                    parent.setVisibility(View.VISIBLE);
+                    parent.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                    popPage();
+                }else parent.setVisibility(View.INVISIBLE);
+            }
+        });
+        backMotion.start();
+    }
+    // Android 14+ may take over touch events at the system navigation edge.
+    @android.annotation.TargetApi(34)
+    void registerBackAnimation(){
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,new android.window.OnBackAnimationCallback(){
+            public void onBackStarted(android.window.BackEvent event){
+                systemBack=canReveal()&&backMotion==null&&event.getSwipeEdge()==android.window.BackEvent.EDGE_LEFT;
+                if(systemBack){edgeCandidate=edgeDragging=false;revealBack(0);}
+            }
+            public void onBackProgressed(android.window.BackEvent event){
+                if(systemBack)revealBack(body.getWidth()*event.getProgress());
+            }
+            public void onBackCancelled(){
+                if(systemBack){systemBack=false;settleBack(false);}
+            }
+            public void onBackInvoked(){systemBack=false;goBack();}
+        });
+    }
+    boolean edgeTouch(MotionEvent e){
+        int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN){
+            edgeX=e.getX();edgeY=e.getY();
+            edgeStart=e.getEventTime();
+            edgeCandidate=canReveal()&&edgeX<=dp(36);
+            if(edgeCandidate&&page!=WIFI&&mini!=null){
+                mini.getLocationInWindow(edgeLocation);
+                edgeCandidate=edgeY<edgeLocation[1];
+            }
+        }
+        if(!edgeCandidate&&!edgeDragging)return false;
+        float dx=e.getX()-edgeX,dy=Math.abs(e.getY()-edgeY);
+        if(e.getPointerCount()>1||action==MotionEvent.ACTION_CANCEL){
+            edgeCandidate=false;
+            if(!edgeDragging)return false;
+            settleBack(false);return true;
+        }
+        if(edgeCandidate){
+            int slop=ViewConfiguration.get(this).getScaledTouchSlop();
+            if(Math.max(Math.abs(dx),dy)<=slop&&action!=MotionEvent.ACTION_UP)return false;
+            edgeCandidate=false;
+            if(dx<=slop||dx<dy*1.3f)return false;
+            edgeDragging=true;
+            MotionEvent cancel=MotionEvent.obtain(e);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);cancel.recycle();
+        }
+        revealBack(dx);
+        if(action==MotionEvent.ACTION_UP){
+            long ms=e.getEventTime()-edgeStart;
+            settleBack(dx>=body.getWidth()*.32f||(ms>0&&dx>=dp(48)&&dx*1000>dp(650)*ms));
+        }
+        return true;
+    }
+    final int[] edgeLocation=new int[2];
     float swipeX,swipeY;
     boolean checkingSwipe,minimizing;
     View swipePanel;
     final Rect bannerBounds=new Rect();
     float collapsed;
     @Override public boolean dispatchTouchEvent(MotionEvent event){
-        if(expansion!=null)return true;
+        if(expansion!=null||backMotion!=null)return true;
+        if(!systemBack&&edgeTouch(event))return true;
         int action=event.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
             checkingSwipe=!landscape&&page==NOW&&bigPlay!=null;
