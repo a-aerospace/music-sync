@@ -25,16 +25,31 @@ public class Playback extends Service {
     public IBinder onBind(Intent i){return new Link();}
     List<Song> songs=Collections.emptyList();
     ArrayList<Song> shuffled;
-    List<Song> queue(){return shuffled==null?songs:shuffled;}
-    void toggleShuffle(){
+    String artistOnly,albumOnly;
+    List<Song> scoped;
+    List<Song> ordered(){return scoped==null?songs:scoped;}
+    List<Song> queue(){return shuffled==null?ordered():shuffled;}
+    void scope(String artist,String album){
+        artistOnly=artist;albumOnly=album;
+        scoped=null;
+        if(artist==null&&album==null)return;
+        scoped=new ArrayList<>();
+        for(Song s:songs)
+            if(artist!=null?artist.equalsIgnoreCase(s.artist.trim()):album.equals(s.key))scoped.add(s);
+    }
+    boolean shuffling(String artist){
+        return shuffled!=null&&Objects.equals(artistOnly,artist);
+    }
+    void toggleShuffle(String artist){
         if(songs.isEmpty())return;
-        if(shuffled!=null){
+        if(shuffling(artist)){
             shuffled=null;
             update();
             return;
         }
-        albumOnly=null;
-        shuffled=new ArrayList<>(songs);
+        scope(artist,null);
+        shuffled=new ArrayList<>(ordered());
+        if(shuffled.isEmpty()){shuffled=null;scope(null,null);return;}
         Collections.shuffle(shuffled);
         int i=index();
         if((playing||loading||ready)&&i>=0){
@@ -43,7 +58,6 @@ public class Playback extends Service {
         }else startSong(shuffled.get(0));
     }
     Song current;
-    String albumOnly;
     Runnable changed;
     boolean playing,loading,ready,foreground;
     String error;
@@ -107,10 +121,12 @@ public class Playback extends Service {
     }
     void library(List<Song> list){
         songs=list;
+        scope(artistOnly,albumOnly);
+        if(ordered().isEmpty()){scope(null,null);shuffled=null;}
         if(shuffled!=null){
             // Keep playback history across rescans and append new tracks in random order.
             Map<Uri,Song> remaining=new HashMap<>();
-            for(Song s:list)remaining.put(s.uri,s);
+            for(Song s:ordered())remaining.put(s.uri,s);
             ArrayList<Song> order=new ArrayList<>();
             for(Song s:shuffled){
                 Song fresh=remaining.remove(s.uri);
@@ -123,7 +139,7 @@ public class Playback extends Service {
         }
         if(!playing && !loading && index()<0){
             if(foreground)stopPlayback();else release();
-            current=null;albumOnly=null;
+            current=null;scope(null,null);shuffled=null;
             String last=getSharedPreferences("player",0).getString("song","");
             for(Song s:list)if(s.uri.toString().equals(last))current=s;
             if(current==null && !list.isEmpty())current=list.get(0);
@@ -133,11 +149,7 @@ public class Playback extends Service {
         List<Song> order=queue();
         if(order.isEmpty())return;
         int i=index();
-        for(int k=0;k<order.size();k++){
-            i=Math.floorMod(i+direction,order.size());
-            if(albumOnly==null||albumOnly.equals(order.get(i).key)){startSong(order.get(i));return;}
-        }
-        select(songs.get(0));
+        startSong(order.get(Math.floorMod(i+direction,order.size())));
     }
     void toggle(){
         if(playing||loading){pause();return;}
@@ -163,9 +175,10 @@ public class Playback extends Service {
         }
         return true;
     }
-    void selectAlbum(Song song){shuffled=null;albumOnly=song.key;startSong(song);}
+    void selectAlbum(Song song){shuffled=null;scope(null,song.key);startSong(song);}
     void select(Song song){
-        albumOnly=null;
+        if(artistOnly!=null)shuffled=null;
+        scope(null,null);
         if(shuffled!=null){
             shuffled.removeIf(s->s.uri.equals(song.uri));
             Collections.shuffle(shuffled);
@@ -186,8 +199,8 @@ public class Playback extends Service {
             if(player!=p)return;
             int i=index();
             List<Song> order=queue();
-            if(i>=0 && i+1<order.size() && (albumOnly==null||albumOnly.equals(order.get(i+1).key)))step(1);
-            else {shuffled=null;stopPlayback();}
+            if(i>=0 && i+1<order.size())step(1);
+            else stopPlayback();
         });
         player.setOnErrorListener((p,a,b)->{if(player==p)failed();return true;});
         try {player.setDataSource(this,song.uri);player.prepareAsync();}
