@@ -142,7 +142,6 @@ public class Player extends Activity {
         width=getResources().getConfiguration().screenWidthDp;height=getResources().getConfiguration().screenHeightDp;
         landscape=getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         if(landscape){
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
             getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         }
         root=new FrameLayout(this);root.setBackgroundColor(BG);
@@ -335,7 +334,8 @@ public class Player extends Activity {
     }
     void draw(){
         if(expansion!=null)expansion.cancel();
-        slidingDown=false;
+        minimizing=checkingSwipe=false;
+        swipePanel=null;
         pages=contentLayer=null;libraryLayer=libraryBody=null;scrolling=null;nav=null;
         shuffle=null;
         flow=null;
@@ -674,9 +674,10 @@ public class Player extends Activity {
     float swipeX,swipeY;
     boolean checkingSwipe,minimizing;
     View swipePanel;
-    boolean slidingDown;
+    final Rect bannerBounds=new Rect(),panelClip=new Rect();
+    float collapsed;
     @Override public boolean dispatchTouchEvent(MotionEvent event){
-        if(slidingDown||expansion!=null)return true;
+        if(expansion!=null)return true;
         int action=event.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
             checkingSwipe=!landscape&&page==NOW&&bigPlay!=null;
@@ -694,8 +695,7 @@ public class Player extends Activity {
                 if(dy>dx*1.3f){
                     // Cancel the original control before it can click or commit a seek.
                     minimizing=true;
-                    swipePanel.animate().cancel();
-                    swipePanel.setLayerType(View.LAYER_TYPE_SOFTWARE,null);
+                    measureBanner();
                     MotionEvent cancel=MotionEvent.obtain(event);
                     cancel.setAction(MotionEvent.ACTION_CANCEL);
                     super.dispatchTouchEvent(cancel);
@@ -705,16 +705,12 @@ public class Player extends Activity {
             }
         }
         if(minimizing){
-            if(body==swipePanel)swipePanel.setTranslationY(Math.max(0,dy));
+            if(body==swipePanel)movePanel(Math.max(0,Math.min(1,dy/Math.max(1,bannerBounds.top))));
             if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
                 minimizing=false;
                 if(body==swipePanel){
                     if(action==MotionEvent.ACTION_UP&&dy>=dp(40))slideDown();
-                    else {
-                        View panel=swipePanel;
-                        panel.animate().translationY(0).setDuration(160).withEndAction(
-                            ()->panel.setLayerType(View.LAYER_TYPE_NONE,null)).start();
-                    }
+                    else settlePanel(false);
                 }
                 swipePanel=null;
             }
@@ -724,43 +720,58 @@ public class Player extends Activity {
     }
 
     ValueAnimator expansion;
+    void measureBanner(){
+        mini.getDrawingRect(bannerBounds);
+        pages.offsetDescendantRectToMyCoords(mini,bannerBounds);
+        if(mini.getVisibility()!=View.VISIBLE||bannerBounds.isEmpty())
+            bannerBounds.set(0,pages.getHeight(),pages.getWidth(),pages.getHeight());
+    }
+    // The same fraction describes both directions and the finger-driven gesture.
+    // Transform the existing display list without measuring or copying a bitmap.
+    void movePanel(float fraction){
+        collapsed=fraction;
+        int w=pages.getWidth(),h=pages.getHeight();
+        int y=Math.round(bannerBounds.top*fraction);
+        body.setTranslationY(y);
+        panelClip.set(Math.round(bannerBounds.left*fraction),0,
+            w-Math.round((w-bannerBounds.right)*fraction),
+            h-y-Math.round((h-bannerBounds.bottom)*fraction));
+        body.setClipBounds(fraction==0?null:panelClip);
+        body.setAlpha(Math.min(1f,(1-fraction)*6f));
+    }
     void expandMini(){
         if(page==NOW||mini==null||!music())return;
-        Rect start=new Rect();
-        mini.getDrawingRect(start);
-        pages.offsetDescendantRectToMyCoords(mini,start);
+        measureBanner();
         go(NOW);
-        if(start.isEmpty()||!ValueAnimator.areAnimatorsEnabled())return;
-
-        // Lay out at full size once. Only move and reveal the cached panel.
-        View panel=body;
-        int w=pages.getWidth(),h=pages.getHeight();
-        Rect clip=new Rect(0,0,w,h);
-        panel.setTranslationY(start.top);
-        panel.setLayerType(panel.isHardwareAccelerated()?View.LAYER_TYPE_HARDWARE:View.LAYER_TYPE_SOFTWARE,null);
-        expansion=ValueAnimator.ofFloat(0,1);
-        expansion.setDuration(240);
+        if(!ValueAnimator.areAnimatorsEnabled())return;
+        movePanel(1);
+        settlePanel(false);
+    }
+    void settlePanel(boolean close){
+        float target=close?1:0;
+        float distance=Math.abs(target-collapsed);
+        if(distance==0||!ValueAnimator.areAnimatorsEnabled()){
+            if(close)finishClose();else movePanel(0);
+            return;
+        }
+        expansion=ValueAnimator.ofFloat(collapsed,target);
+        expansion.setDuration(Math.max(90,Math.round(240*distance)));
         expansion.setInterpolator(new android.view.animation.DecelerateInterpolator(1.25f));
-        expansion.addUpdateListener(a->{
-            float remaining=1-a.getAnimatedFraction();
-            int y=Math.round(start.top*remaining);
-            panel.setTranslationY(y);
-            clip.set(Math.round(start.left*remaining),0,w-Math.round((w-start.right)*remaining),
-                h-y-Math.round((h-start.bottom)*remaining));
-            panel.setClipBounds(clip);
-        });
+        float from=collapsed;
+        expansion.addUpdateListener(a->movePanel(from+(target-from)*a.getAnimatedFraction()));
         expansion.addListener(new AnimatorListenerAdapter(){
+            @Override public void onAnimationCancel(Animator a){expansion=null;}
             @Override public void onAnimationEnd(Animator a){
-                panel.setClipBounds(null);
-                panel.setTranslationY(0);
-                panel.setLayerType(View.LAYER_TYPE_NONE,null);
+                if(expansion!=a)return;
                 expansion=null;
+                if(close)finishClose();
             }
         });
         expansion.start();
     }
 
     void openPlayer(){
+        collapsed=0;
         page=NOW;
         libraryLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         body=box(false);
@@ -770,21 +781,16 @@ public class Player extends Activity {
         now();
     }
     void slideDown(){
-        if(slidingDown||page!=NOW||bigPlay==null)return;
-        if(expansion!=null)expansion.end();
-        slidingDown=true;
-        View panel=body;
-        panel.animate().cancel();
-        panel.animate().translationY(panel.getHeight()).setDuration(230)
-            .setInterpolator(new android.view.animation.DecelerateInterpolator())
-            .withEndAction(()->{
-                if(panel!=body)return;
-                pages.removeView(panel);
-                body=libraryBody;page=previous;slidingDown=false;
-                bigPlay=null;progress=null;nowArt=null;nowTitle=nowArtist=clock=end=null;
-                libraryLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-                update();
-            }).start();
+        if(page!=NOW||bigPlay==null)return;
+        if(expansion!=null)expansion.cancel();
+        measureBanner();
+        settlePanel(true);
+    }
+    void finishClose(){
+        pages.removeView(body);
+        body=libraryBody;page=previous;
+        bigPlay=null;progress=null;nowArt=null;nowTitle=nowArtist=clock=end=null;
+        libraryLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
 
     void now(){
