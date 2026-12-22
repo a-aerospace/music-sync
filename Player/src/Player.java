@@ -220,7 +220,7 @@ public class Player extends Activity {
         if(dest==NOW&&mini!=null){
             showKeyboard=false;
             if(search!=null)search.clearFocus();
-            openPlayer();
+            openPlayer(true);
             return;
         }
         if(dest==DETAIL && page!=NOW)origin=page;
@@ -411,7 +411,7 @@ public class Player extends Activity {
         if((target==ARTIST||target==DETAIL&&origin==ARTIST)&&artists.containsKey(artistKey))pushPage(ARTIST);
         if(target==DETAIL&&groups.containsKey(albumKey))pushPage(DETAIL);
         miniPlayer();tabs();
-        if(restorePlayer){previous=page;openPlayer();}else update();
+        if(restorePlayer){previous=page;openPlayer(false);}else update();
         if(restoreWifi)pushPage(WIFI);
     }
     void libraryPage(){
@@ -516,7 +516,7 @@ public class Player extends Activity {
         LinearLayout lines=box(false);pad(lines,8,0);
         miniTitle=limited(text("",16,WHITE,true),1);miniArtist=limited(text("",14,DIM,false),1);
         add(lines,miniTitle,0);add(lines,miniArtist,0);stretch(info,lines);
-        action(info,"Ouvrir le lecteur",0,10,this::expandMini);info.setMinimumHeight(dp(50));stretch(mini,info);
+        action(info,"Ouvrir le lecteur",0,10,()->go(NOW));info.setMinimumHeight(dp(50));stretch(mini,info);
         miniPlay=icon(R.drawable.play,"Lecture",50,12,WHITE,0,()->service.toggle());mini.addView(miniPlay);
         miniNext=icon(R.drawable.next,"Morceau suivant",50,11,WHITE,0,()->service.step(1));
         mini.addView(miniNext);
@@ -897,10 +897,25 @@ public class Player extends Activity {
         final Paint surface=new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path corners=new Path();
         View header,elapsed,previousButton;
-        PlayerSheet(){
+        boolean expandOnLayout;
+        PlayerSheet(boolean animate){
             super(Player.this);
+            expandOnLayout=animate;
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER_HORIZONTAL);
+        }
+        @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+            super.onLayout(changed,l,t,r,b);
+            if(this!=body)return;
+            // Wait for the selected track's labels and the banner under a closing
+            // search keyboard to be laid out before drawing the first frame.
+            if(expandOnLayout){
+                expandOnLayout=false;
+                if(!ValueAnimator.areAnimatorsEnabled()||mini.getVisibility()!=VISIBLE)return;
+                measureBanner();
+                movePanel(1);
+                settlePanel(false);
+            }else if(changed&&expansion!=null)measureBanner();
         }
         float mix(float a,float b,float t){return a+(b-a)*t;}
         float phase(float t,float start,float end){
@@ -1006,14 +1021,6 @@ public class Player extends Activity {
         mini.setAlpha(fraction==0?1:0);
         body.invalidate();
     }
-    void expandMini(){
-        if(page==NOW||mini==null||!music())return;
-        measureBanner();
-        go(NOW);
-        if(!ValueAnimator.areAnimatorsEnabled())return;
-        movePanel(1);
-        settlePanel(false);
-    }
     void settlePanel(boolean close){
         float target=close?1:0;
         float distance=Math.abs(target-collapsed);
@@ -1037,11 +1044,11 @@ public class Player extends Activity {
         expansion.start();
     }
 
-    void openPlayer(){
+    void openPlayer(boolean animate){
         collapsed=0;
         page=NOW;
         libraryLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        body=new PlayerSheet();
+        body=new PlayerSheet(animate);
         body.setClickable(true);
         body.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         pages.addView(body,FULL,FULL);
