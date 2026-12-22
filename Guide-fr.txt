@@ -26,6 +26,12 @@ Saisissez le nom d’un artiste, d’un album ou d’un morceau. Les accents son
 Les artistes et les albums apparaissent avant les morceaux. Touchez un artiste pour voir ses albums ou une pochette pour voir les morceaux. La flèche de retour vous ramène à votre recherche.
 
 Lecture aléatoire
+Sur la page d’un artiste, touchez les flèches croisées pour écouter uniquement ses morceaux, tous albums confondus. Touchez-les à nouveau pour revenir à l’ordre habituel de cet artiste.
+
+File d’attente
+Dans le lecteur plein écran, touchez la liste en haut à droite. Le morceau en cours apparaît en rose, suivi des prochains morceaux. Touchez un morceau pour le lancer sans modifier l’ordre. La flèche de retour vous ramène au lecteur.
+
+Tous les titres
 Dans Titres, touchez les flèches croisées en haut pour écouter tous les morceaux dans un ordre aléatoire. Le bouton devient rose. Touchez-le à nouveau pour revenir à l’ordre habituel sans interrompre le morceau. Choisir un album désactive la lecture aléatoire.
 
 Lecteur

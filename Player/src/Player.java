@@ -24,7 +24,7 @@ import java.text.Normalizer;
 
 public class Player extends Activity {
     static final int BG=0xff101013, RED=0xffff697e, WHITE=0xfffafafa, DIM=0xffc4c4ce, PANEL=0xff28282f;
-    static final int ALBUMS=0, SONGS=1, SEARCH=2, DETAIL=3, NOW=4, WIFI=5, ARTISTS=6, ARTIST=7;
+    static final int ALBUMS=0, SONGS=1, SEARCH=2, DETAIL=3, NOW=4, WIFI=5, ARTISTS=6, ARTIST=7, QUEUE=8;
     static final int FULL=-1, WRAP=-2;
     static final Uri MUSIC=MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
     final String permission=Build.VERSION.SDK_INT>=33?"android.permission.READ_MEDIA_AUDIO":"android.permission.READ_EXTERNAL_STORAGE";
@@ -56,6 +56,8 @@ public class Player extends Activity {
     ImageButton miniPlay,bigPlay,miniNext,bigNext,shuffle;
     SeekBar progress;
     ListView list;
+    TextView queuePosition;
+    int queueIndex=-1;
     EditText search;
     boolean observing,loaded,failed,dragging,showKeyboard;
     final LinkedHashMap<String,List<Playback.Song>> groups=new LinkedHashMap<>();
@@ -363,6 +365,8 @@ public class Player extends Activity {
         }
         add(layout,syncPanel,0);showTransfer();
         // Rebuild the underlying page first after a rotation or library refresh.
+        boolean restoreQueue=page==QUEUE;
+        if(restoreQueue)page=NOW;
         boolean restorePlayer=page==NOW&&music()&&!groups.isEmpty();
         if(restorePlayer)page=previous;
         if(loaded&&((page==DETAIL&&!groups.containsKey(albumKey))||(page==NOW&&!music())))page=ALBUMS;
@@ -411,7 +415,10 @@ public class Player extends Activity {
         if((target==ARTIST||target==DETAIL&&origin==ARTIST)&&artists.containsKey(artistKey))pushPage(ARTIST);
         if(target==DETAIL&&groups.containsKey(albumKey))pushPage(DETAIL);
         miniPlayer();tabs();
-        if(restorePlayer){previous=page;openPlayer(false);}else update();
+        if(restorePlayer){
+            previous=page;openPlayer(false);
+            if(restoreQueue)pushPage(QUEUE);
+        }else update();
         if(restoreWifi)pushPage(WIFI);
     }
     void libraryPage(){
@@ -454,7 +461,16 @@ public class Player extends Activity {
         body=box(false);body.setBackgroundColor(BG);
         body.setClickable(true);
         body.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        if(dest==WIFI){
+        if(dest==QUEUE){
+            pages.addView(body,FULL,FULL);
+            header("File d’attente",true);
+            queuePosition=text("",15,DIM,true);
+            pad(queuePosition,10,0);
+            ((LinearLayout)body.getChildAt(0)).addView(queuePosition);
+            queueIndex=-1;
+            songList(service.queue(),false,null);
+            updateQueue();
+        }else if(dest==WIFI){
             pages.addView(body,FULL,FULL);
             wifiPage();
         }else{
@@ -463,19 +479,24 @@ public class Player extends Activity {
             contentLayer.addView(body,mini==null?-1:contentLayer.indexOfChild(mini),
                 new FrameLayout.LayoutParams(FULL,FULL));
             libraryPage();
+            updateShuffle();
         }
     }
     boolean canReveal(){
-        return flow==null&&!history.isEmpty()&&(page==ARTIST||page==DETAIL||page==WIFI);
+        return flow==null&&!history.isEmpty()&&(page==ARTIST||page==DETAIL||page==WIFI||page==QUEUE);
     }
     View behind(){return page==WIFI?libraryLayer:history.peek().view;}
     void popPage(){
         ParentPage parent=history.pop();
-        if(page==WIFI){
+        if(page==QUEUE){
+            pages.removeView(body);
+            queuePosition=null;
+        }else if(page==WIFI){
             pages.removeView(body);
             wifiState=syncButton=disconnect=null;instant=null;
         }else contentLayer.removeView(body);
-        page=parent.id;body=libraryBody=parent.view;
+        page=parent.id;body=parent.view;
+        if(page!=NOW)libraryBody=body;
         list=parent.rows;scrolling=parent.scroll;search=parent.field;shuffle=parent.mix;
         update();
     }
@@ -483,8 +504,10 @@ public class Player extends Activity {
         LinearLayout h=box(true);h.setPadding(dp(nested?4:16),dp(4),dp(6),dp(4));
         if(nested)h.addView(icon(R.drawable.back,"Retour",50,12,RED,0,()->goBack()));
         TextView t=text(name,nested?18:25,WHITE,true);stretch(h,t);
-        if(page==SONGS&&music()){
-            shuffle=icon(R.drawable.shuffle,"Lecture aléatoire",52,12,RED,0,()->service.toggleShuffle());
+        if((page==SONGS||page==ARTIST)&&music()){
+            String artist=page==ARTIST?artistKey:null;
+            shuffle=icon(R.drawable.shuffle,"Lecture aléatoire",52,12,RED,0,()->service.toggleShuffle(artist));
+            shuffle.setTag(artist);
             h.addView(shuffle);
         }
         if(!nested)h.addView(icon(R.drawable.wifi,"Synchronisation Wi-Fi",52,11,RED,0,()->go(WIFI)));
@@ -578,7 +601,8 @@ public class Player extends Activity {
     }
     void songList(List<Playback.Song> items,boolean numbered,View intro,SearchResults results){
         list=new ListView(this);list.setDivider(new ColorDrawable(0xff35353c));list.setDividerHeight(dp(1));
-        scrolling=list;list.setClipToPadding(false);
+        if(page!=QUEUE)scrolling=list;
+        list.setClipToPadding(false);
         boolean searching=page==SEARCH;
         if(intro!=null)list.addHeaderView(intro,null,false);
         list.setAdapter(new BaseAdapter(){
@@ -645,6 +669,12 @@ public class Player extends Activity {
         });
         list.setOnItemClickListener((p,v,i,id)->{
             int index=i-(intro==null?0:1);if(index<0)return;
+            if(page==QUEUE){
+                // Jump within the existing order, without re-shuffling or leaving the album.
+                service.startSong(items.get(index));
+                goBack();
+                return;
+            }
             if(results!=null&&index<results.artistCount){
                 artistKey=items.get(index).artist.trim();go(ARTIST);return;
             }
@@ -804,7 +834,7 @@ public class Player extends Activity {
             edgeX=e.getX();edgeY=e.getY();
             edgeStart=e.getEventTime();
             edgeCandidate=canReveal()&&edgeX<=dp(36);
-            if(edgeCandidate&&page!=WIFI&&mini!=null){
+            if(edgeCandidate&&page!=WIFI&&page!=QUEUE&&mini!=null){
                 mini.getLocationInWindow(edgeLocation);
                 edgeCandidate=edgeY<edgeLocation[1];
             }
@@ -1074,7 +1104,7 @@ public class Player extends Activity {
         sheet.header=top;
         top.addView(icon(R.drawable.down,"Réduire le lecteur",52,12,WHITE,0,this::slideDown));
         TextView caption=text("À l’écoute",16,WHITE,true);caption.setGravity(Gravity.CENTER);stretch(top,caption);
-        top.addView(icon(R.drawable.tracks,"Voir les morceaux",52,13,RED,0,()->go(SONGS)));
+        top.addView(icon(R.drawable.queue,"File d’attente",52,13,RED,0,()->pushPage(QUEUE)));
         add(body,top,0);
         ScrollView content=new ScrollView(this){
             @Override protected void onMeasure(int w,int h){
@@ -1126,17 +1156,30 @@ public class Player extends Activity {
         clock.setText(time(at));end.setText(duration>0?time(duration):"—");
     }
     final Runnable ticker=new Runnable(){public void run(){position();handler.postDelayed(this,750);}};
-    void update(){
-        if(!music())return;
-        if(flow!=null)flow.playbackChanged();
+    void updateQueue(){
+        if(page!=QUEUE||queuePosition==null)return;
+        int index=service.index();
+        queuePosition.setText((index+1)+" / "+service.queue().size());
+        if(queueIndex!=index&&index>=0)list.setSelection(index);
+        queueIndex=index;
+    }
+    void updateShuffle(){
         if(shuffle!=null){
-            boolean enabled=service.shuffled!=null;
+            String artist=(String)shuffle.getTag();
+            boolean enabled=service.shuffling(artist);
             shuffle.setSelected(enabled);
             shuffle.setColorFilter(enabled?BG:RED);
             shuffle.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x50ffffff),
                 shape(enabled?RED:0,26),null));
-            shuffle.setContentDescription(enabled?"Désactiver la lecture aléatoire":"Lecture aléatoire");
+            String label=enabled?"Désactiver la lecture aléatoire":"Lecture aléatoire";
+            shuffle.setContentDescription(artist==null?label:label+" · "+artist);
         }
+    }
+    void update(){
+        if(!music())return;
+        if(flow!=null)flow.playbackChanged();
+        updateShuffle();
+        updateQueue();
         Playback.Song s=service.current;
         boolean active=service.playing||service.loading;
         for(ImageButton toggle:new ImageButton[]{miniPlay,bigPlay})
