@@ -53,7 +53,7 @@ public class Player extends Activity {
     final TreeMap<String,Artist> artists=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     TextView wifiState,miniTitle,miniArtist,nowTitle,nowArtist,clock,end;
     ImageView miniArt,nowArt;
-    ImageButton miniPlay,bigPlay,shuffle;
+    ImageButton miniPlay,bigPlay,miniNext,bigNext,shuffle;
     SeekBar progress;
     ListView list;
     EditText search;
@@ -450,7 +450,8 @@ public class Player extends Activity {
         add(lines,miniTitle,0);add(lines,miniArtist,0);stretch(info,lines);
         action(info,"Ouvrir le lecteur",0,10,this::expandMini);info.setMinimumHeight(dp(50));stretch(mini,info);
         miniPlay=icon(R.drawable.play,"Lecture",50,12,WHITE,0,()->service.toggle());mini.addView(miniPlay);
-        mini.addView(icon(R.drawable.next,"Morceau suivant",50,11,WHITE,0,()->service.step(1)));
+        miniNext=icon(R.drawable.next,"Morceau suivant",50,11,WHITE,0,()->service.step(1));
+        mini.addView(miniNext);
         mini.setClickable(true);
         mini.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(FULL,WRAP,Gravity.BOTTOM);
@@ -674,7 +675,7 @@ public class Player extends Activity {
     float swipeX,swipeY;
     boolean checkingSwipe,minimizing;
     View swipePanel;
-    final Rect bannerBounds=new Rect(),panelClip=new Rect();
+    final Rect bannerBounds=new Rect();
     float collapsed;
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         if(expansion!=null)return true;
@@ -726,18 +727,121 @@ public class Player extends Activity {
         if(mini.getVisibility()!=View.VISIBLE||bannerBounds.isEmpty())
             bannerBounds.set(0,pages.getHeight(),pages.getWidth(),pages.getHeight());
     }
-    // The same fraction describes both directions and the finger-driven gesture.
-    // Transform the existing display list without measuring or copying a bitmap.
+    // Both layouts stay measured. Draw each shared element once along the same
+    // path for opening, dragging, settling and cancelling a swipe.
+    final class PlayerSheet extends LinearLayout {
+        final Rect small=new Rect(),large=new Rect();
+        final Paint surface=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Path corners=new Path();
+        View header,elapsed,previousButton;
+        PlayerSheet(){
+            super(Player.this);
+            setOrientation(VERTICAL);
+            setGravity(Gravity.CENTER_HORIZONTAL);
+        }
+        float mix(float a,float b,float t){return a+(b-a)*t;}
+        float phase(float t,float start,float end){
+            float f=Math.max(0,Math.min(1,(t-start)/(end-start)));
+            return f*f*(3-2*f);
+        }
+        void bounds(View v,Rect rect){
+            v.getDrawingRect(rect);
+            pages.offsetDescendantRectToMyCoords(v,rect);
+        }
+        void drawAt(Canvas c,View v,float x,float y,float scale,float opacity){
+            if(opacity<=0)return;
+            int save=c.save();
+            c.translate(x,y);
+            c.scale(scale,scale);
+            if(opacity<1)c.saveLayerAlpha(0,0,v.getWidth(),v.getHeight(),Math.round(255*opacity));
+            v.draw(c);
+            c.restoreToCount(save);
+        }
+        void reveal(Canvas c,View v,float opacity){
+            if(opacity<=0)return;
+            bounds(v,large);
+            int save=c.save();
+            // Direct drawing skips the parent transform that mirrors Previous.
+            if(v==previousButton)c.scale(-1,1,large.exactCenterX(),large.exactCenterY());
+            drawAt(c,v,large.left,large.top,1,opacity);
+            c.restoreToCount(save);
+        }
+        void label(Canvas c,TextView from,TextView to,float t,float blend){
+            bounds(from,small);bounds(to,large);
+            float x=mix(small.left,large.left,t);
+            float y=mix(small.top+from.getBaseline(),large.top+to.getBaseline(),t);
+            float size=mix(from.getTextSize(),to.getTextSize(),t);
+            float a=size/from.getTextSize(),b=size/to.getTextSize();
+            // Keep the baseline steady as a compact ellipsis becomes a wrapped title.
+            float split=0;
+            if(blend>0&&blend<1&&from.getLayout()!=null&&from.getLayout().getEllipsisCount(0)>0){
+                Layout line=from.getLayout();
+                split=line.getPrimaryHorizontal(line.getEllipsisStart(0))*a;
+            }
+            int save=c.save();
+            if(split>0)c.clipRect(0,0,x+split,getHeight());
+            drawAt(c,from,x,y-from.getBaseline()*a,a,1-blend);
+            c.restoreToCount(save);
+            drawAt(c,to,x,y-to.getBaseline()*b,b,blend);
+        }
+        void control(Canvas c,ImageButton from,ImageButton to,float t,boolean play){
+            bounds(from,small);bounds(to,large);
+            float x=mix(small.exactCenterX(),large.exactCenterX(),t);
+            float y=mix(small.exactCenterY(),large.exactCenterY(),t);
+            float size=mix(small.width(),large.width(),t);
+            float blend=play?phase(t,.15f,.65f):1;
+            drawAt(c,from,x-size/2,y-size/2,size/small.width(),1-blend);
+            drawAt(c,to,x-size/2,y-size/2,size/large.width(),blend);
+        }
+        @Override protected void dispatchDraw(Canvas c){
+            if(collapsed==0||bannerBounds.isEmpty()){
+                c.drawColor(BG);
+                super.dispatchDraw(c);
+                return;
+            }
+            float t=1-collapsed;
+            float left=bannerBounds.left*collapsed,top=bannerBounds.top*collapsed;
+            float right=mix(bannerBounds.right,getWidth(),t);
+            float bottom=mix(bannerBounds.bottom,getHeight(),t);
+            float radius=dp(15)*collapsed;
+            surface.setColor(Color.rgb(Math.round(mix(Color.red(PANEL),Color.red(BG),t)),
+                Math.round(mix(Color.green(PANEL),Color.green(BG),t)),
+                Math.round(mix(Color.blue(PANEL),Color.blue(BG),t))));
+            c.drawRoundRect(left,top,right,bottom,radius,radius,surface);
+            int save=c.save();
+            c.clipRect(left,top,right,bottom);
+            bounds(miniArt,small);bounds(nowArt,large);
+            // Lift the cover above the compact text before growing it across the row.
+            float grow=Math.max(0,(t-.2f)/.8f);
+            float size=mix(small.width(),large.width(),grow);
+            float x=mix(small.left,large.left,grow),y=mix(small.top,large.top,t);
+            float r=mix(dp(8),dp(15),grow);
+            int artSave=c.save();
+            corners.rewind();
+            corners.addRoundRect(x,y,x+size,y+size,r,r,Path.Direction.CW);
+            c.clipPath(corners);
+            drawAt(c,nowArt,x,y,size/large.width(),1);
+            c.restoreToCount(artSave);
+            float blend=phase(t,.7f,.93f);
+            label(c,miniTitle,nowTitle,grow,blend);
+            label(c,miniArtist,nowArtist,grow,blend);
+            control(c,miniPlay,bigPlay,t,true);
+            control(c,miniNext,bigNext,t,false);
+            float extra=phase(t,.74f,1);
+            int headerSave=c.save();
+            c.translate(0,top);
+            reveal(c,header,extra);
+            c.restoreToCount(headerSave);
+            reveal(c,progress,extra);
+            reveal(c,elapsed,extra);
+            reveal(c,previousButton,extra);
+            c.restoreToCount(save);
+        }
+    }
     void movePanel(float fraction){
         collapsed=fraction;
-        int w=pages.getWidth(),h=pages.getHeight();
-        int y=Math.round(bannerBounds.top*fraction);
-        body.setTranslationY(y);
-        panelClip.set(Math.round(bannerBounds.left*fraction),0,
-            w-Math.round((w-bannerBounds.right)*fraction),
-            h-y-Math.round((h-bannerBounds.bottom)*fraction));
-        body.setClipBounds(fraction==0?null:panelClip);
-        body.setAlpha(Math.min(1f,(1-fraction)*6f));
+        mini.setAlpha(fraction==0?1:0);
+        body.invalidate();
     }
     void expandMini(){
         if(page==NOW||mini==null||!music())return;
@@ -755,8 +859,8 @@ public class Player extends Activity {
             return;
         }
         expansion=ValueAnimator.ofFloat(collapsed,target);
-        expansion.setDuration(Math.max(90,Math.round(240*distance)));
-        expansion.setInterpolator(new android.view.animation.DecelerateInterpolator(1.25f));
+        expansion.setDuration(Math.max(100,Math.round(320*distance)));
+        expansion.setInterpolator(new android.view.animation.PathInterpolator(.25f,.1f,.25f,1));
         float from=collapsed;
         expansion.addUpdateListener(a->movePanel(from+(target-from)*a.getAnimatedFraction()));
         expansion.addListener(new AnimatorListenerAdapter(){
@@ -774,7 +878,7 @@ public class Player extends Activity {
         collapsed=0;
         page=NOW;
         libraryLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        body=box(false);
+        body=new PlayerSheet();
         body.setClickable(true);
         body.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         pages.addView(body,FULL,FULL);
@@ -787,15 +891,17 @@ public class Player extends Activity {
         settlePanel(true);
     }
     void finishClose(){
+        mini.setAlpha(1);
         pages.removeView(body);
         body=libraryBody;page=previous;
-        bigPlay=null;progress=null;nowArt=null;nowTitle=nowArtist=clock=end=null;
+        bigPlay=bigNext=null;progress=null;nowArt=null;nowTitle=nowArtist=clock=end=null;
         libraryLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
 
     void now(){
-        body.setBackgroundColor(BG);
+        PlayerSheet sheet=(PlayerSheet)body;
         LinearLayout top=box(true);
+        sheet.header=top;
         top.addView(icon(R.drawable.down,"Réduire le lecteur",52,12,WHITE,0,this::slideDown));
         TextView caption=text("À l’écoute",16,WHITE,true);caption.setGravity(Gravity.CENTER);stretch(top,caption);
         top.addView(icon(R.drawable.tracks,"Voir les morceaux",52,13,RED,0,()->go(SONGS)));
@@ -831,12 +937,15 @@ public class Player extends Activity {
             public void onStopTrackingTouch(SeekBar b){dragging=false;if(!minimizing&&service.ready)service.player.seekTo(b.getProgress());}
         });
         LinearLayout timeRow=box(true);clock=text("",13,DIM,false);end=text("",13,DIM,false);stretch(timeRow,clock);timeRow.addView(end);
+        sheet.elapsed=timeRow;
         add(bottom,timeRow,0);
         LinearLayout controls=box(true);controls.setGravity(Gravity.CENTER);
         ImageButton prev=icon(R.drawable.next,"Morceau précédent",68,16,WHITE,0,()->service.step(-1));prev.setScaleX(-1);
+        sheet.previousButton=prev;
         controls.addView(prev);controls.addView(new Space(this),dp(12),1);
         bigPlay=icon(R.drawable.play,"Lecture",76,18,BG,RED,()->service.toggle());controls.addView(bigPlay);
-        controls.addView(new Space(this),dp(12),1);controls.addView(icon(R.drawable.next,"Morceau suivant",68,16,WHITE,0,()->service.step(1)));
+        bigNext=icon(R.drawable.next,"Morceau suivant",68,16,WHITE,0,()->service.step(1));
+        controls.addView(new Space(this),dp(12),1);controls.addView(bigNext);
         add(bottom,controls,4);add(body,bottom,0);update();
     }
     String time(int ms){return String.format(Locale.CANADA_FRENCH,"%d:%02d",ms/60000,ms/1000%60);}
