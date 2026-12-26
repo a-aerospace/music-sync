@@ -40,6 +40,15 @@ public class Playback extends Service {
     boolean shuffling(String artist){
         return shuffled!=null&&Objects.equals(artistOnly,artist);
     }
+    void shuffleAllNow(){
+        if(songs.isEmpty())return;
+        scope(null,null);
+        shuffled=new ArrayList<>(songs);
+        Collections.shuffle(shuffled);
+        if(shuffled.size()>1 && index()==0)
+            Collections.swap(shuffled,0,1+new Random().nextInt(shuffled.size()-1));
+        startSong(shuffled.get(0));
+    }
     void toggleShuffle(String artist){
         if(songs.isEmpty())return;
         if(shuffling(artist)){
@@ -277,5 +286,3 @@ public class Playback extends Service {
         unregisterReceiver(unplug);release();audio.abandonAudioFocusRequest(focus);session.release();super.onDestroy();
     }
 }
-
-

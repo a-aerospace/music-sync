@@ -6,6 +6,8 @@ import android.animation.ValueAnimator;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
 import android.database.*;
 import android.graphics.*;
 import android.graphics.drawable.*;
@@ -139,8 +141,37 @@ public class Player extends Activity {
         });
     }
     boolean keyboardVisible;
+    static final String MIX_ALL="ca.musicsync.player.SHUFFLE_ALL";
+    boolean pendingMix;
+    boolean mixRequest(Intent intent){
+        return MIX_ALL.equals(intent.getAction()) && (intent.getFlags()&Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)==0;
+    }
+    protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        if(mixRequest(intent)){pendingMix=true;load();}
+    }
+    void pinMix(){
+        ShortcutManager manager=getSystemService(ShortcutManager.class);
+        try{
+            if(manager!=null && manager.isRequestPinShortcutSupported()){
+                Bitmap image=Bitmap.createBitmap(324,324,Bitmap.Config.ARGB_8888);
+                Canvas canvas=new Canvas(image);
+                canvas.drawColor(0xff00695c);
+                Drawable arrows=getDrawable(R.drawable.shuffle).mutate();
+                arrows.setBounds(50,50,274,274);arrows.draw(canvas);
+                ShortcutInfo shortcut=new ShortcutInfo.Builder(this,"shuffle-all")
+                    .setShortLabel("Aléatoire").setLongLabel("Toute la musique en aléatoire")
+                    .setIcon(Icon.createWithAdaptiveBitmap(image))
+                    .setIntent(new Intent(this,Player.class).setAction(MIX_ALL)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP)).build();
+                if(manager.requestPinShortcut(shortcut,null))return;
+            }
+        }catch(RuntimeException e){android.util.Log.w("MusicSync","Shortcut unavailable",e);}
+        Toast.makeText(this,"Impossible d’ajouter le raccourci sur cet écran d’accueil.",Toast.LENGTH_LONG).show();
+    }
     public void onCreate(Bundle state){
         super.onCreate(state);setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        pendingMix=state==null?mixRequest(getIntent()):state.getBoolean("pendingMix");
         width=getResources().getConfiguration().screenWidthDp;height=getResources().getConfiguration().screenHeightDp;
         landscape=getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         if(landscape){
@@ -210,6 +241,7 @@ public class Player extends Activity {
         else finish();
     }
     protected void onSaveInstanceState(Bundle b){
+        b.putBoolean("pendingMix",pendingMix);
         b.putInt("page",page);b.putInt("previous",previous);b.putInt("origin",origin);
         b.putString("album",albumKey);b.putString("q",query);super.onSaveInstanceState(b);
         b.putString("artist",artistKey);b.putInt("artistOrigin",artistOrigin);
@@ -313,6 +345,11 @@ public class Player extends Activity {
                     service.library(found);groups.clear();
                     for(Playback.Song song:found)groups.computeIfAbsent(song.key,k->new ArrayList<>()).add(song);
                     Artist.index(artists,found);
+                    if(pendingMix){
+                        pendingMix=false;
+                        if(found.isEmpty())Toast.makeText(this,"Aucun morceau dans la bibliothèque.",Toast.LENGTH_LONG).show();
+                        else service.shuffleAllNow();
+                    }
                 }
                 draw();
             }});
@@ -1225,6 +1262,7 @@ public class Player extends Activity {
             }
         });
         add(box,notices,4);
+        add(box,button("Ajouter « Aléatoire » à l’accueil",this::pinMix),12);
         disconnect=text("Dissocier le PC",16,RED,true);disconnect.setGravity(Gravity.CENTER);disconnect.setMinHeight(dp(54));
         action(disconnect,"Dissocier le PC",0,10,()->new AlertDialog.Builder(this)
             .setMessage("Arrêter la synchronisation Wi-Fi ? Les morceaux resteront sur ce téléphone.")
@@ -1261,8 +1299,3 @@ public class Player extends Activity {
         Wireless.start(this,!Wireless.paired(this),null);
     }
 }
-
-
-
-
-
