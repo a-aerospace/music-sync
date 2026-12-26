@@ -328,13 +328,25 @@ public class Player extends Activity {
             clean(c.getString(1),file),clean(c.getString(2),"Artiste inconnu"),clean(c.getString(3),"Album inconnu"),
             c.getString(5),c.getInt(6),c.getInt(7));
     }
+    void startShortcutMix(){
+        service.shuffleAllNow();
+        if(service.current==null)return;
+        showKeyboard=false;
+        if(search!=null)search.clearFocus();
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(),0);
+        // Queue and Wi-Fi are overlays. Minimize back to the underlying library.
+        if(page!=NOW && page!=QUEUE && page!=WIFI)previous=page;
+        page=NOW;
+        // A cold start will draw the player when the library scan completes.
+        if(!landscape && !groups.isEmpty())draw();
+    }
     void load(){
         if(service==null||isDestroyed())return;
         int ticket=++generation;
         if(!allowed()){draw();return;}
         if(pendingMix && !service.songs.isEmpty()){
             pendingMix=false;
-            service.shuffleAllNow();
+            startShortcutMix();
         }
         final boolean quickStart=pendingMix;
         if(!observing){getContentResolver().registerContentObserver(MUSIC,true,observer);observing=true;}
@@ -352,7 +364,7 @@ public class Player extends Activity {
                             pendingMix=false;
                             // library() retains this track and appends the remaining songs shuffled.
                             service.library(Collections.singletonList(first));
-                            service.shuffleAllNow();
+                            startShortcutMix();
                         });
                         c.moveToPosition(-1);
                     }
@@ -369,7 +381,7 @@ public class Player extends Activity {
                     if(pendingMix){
                         pendingMix=false;
                         if(found.isEmpty())Toast.makeText(this,"Aucun morceau dans la bibliothèque.",Toast.LENGTH_LONG).show();
-                        else service.shuffleAllNow();
+                        else startShortcutMix();
                     }
                 }
                 draw();
