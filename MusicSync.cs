@@ -9,6 +9,21 @@ using System.Collections.Generic;
 using Microsoft.Win32;
 
 partial class MusicSync {
+    // The synchronous transfer worker owns the request; never hold it while idle.
+    sealed class TransferWakeLock : IDisposable {
+        const uint Continuous=0x80000000, SystemRequired=1;
+        [DllImport("kernel32.dll",ExactSpelling=true)]
+        static extern uint SetThreadExecutionState(uint flags);
+        uint previous;
+        public void Start(){
+            if(previous==0)previous=SetThreadExecutionState(Continuous|SystemRequired);
+        }
+        public void Dispose(){
+            if(previous!=0)SetThreadExecutionState(previous|Continuous);
+            previous=0;
+        }
+    }
+
     static string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MusicSync");
     static string config = Path.Combine(home,"phone.txt");
     static string music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
@@ -98,6 +113,7 @@ partial class MusicSync {
         string selected=target;
         int hr=ConnectPhone(selected,out session);
         if(hr!=0) { Report("Waiting for phone - unlock and choose File transfer ("+hr.ToString("X8")+")"); return; }
+        using(var wake=new TransferWakeLock())
         try {
             ready=true;
             int copied=0,present=0,conflicts=0;
@@ -109,6 +125,7 @@ partial class MusicSync {
                 Marshal.ThrowExceptionForHR(result);
                 if(result==1) { present++; continue; }
                 if(result==2) { conflicts++; continue; }
+                wake.Start();
                 Report("Copying "+info.Name);
                 string stage=Path.Combine(home,Guid.NewGuid().ToString());
                 string prepared=file.StartsWith(Path.Combine(music,@"iTunes\iTunes Media\Music\"),StringComparison.OrdinalIgnoreCase)
@@ -252,5 +269,3 @@ partial class MusicSync {
         }
     }
 }
-
-

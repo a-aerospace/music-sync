@@ -68,7 +68,8 @@ partial class MusicSync {
                     File.WriteAllBytes(wifiPath,ProtectedData.Protect(identity,null,DataProtectionScope.CurrentUser));
                     pairing=null;
                 }
-                lock(transfer){
+                lock(transfer)
+                using(var wake=new TransferWakeLock()){
                     int copied=0,existing=0,conflicts=0;
                     var queue=new System.Collections.Generic.List<FileInfo>();
                     var offered=new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -85,6 +86,7 @@ partial class MusicSync {
                         if(answer==0){existing++;continue;}
                         if(answer==2){conflicts++;continue;}
                         if(answer!=1)throw new IOException("Phone stopped the transfer");
+                        wake.Start();
                         queue.Add(f);
                         if(batch)continue;
                         SendTrack(tls,f,0,0);
@@ -197,8 +199,3 @@ partial class MusicSync {
         }
     }
 }
-
-
-
-
-
