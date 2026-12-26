@@ -25,7 +25,8 @@ partial class MusicSync {
     class Release { public string tag_name {get;set;} public Asset[] assets {get;set;} }
     class Asset { public long id {get;set;} public string name {get;set;} public string digest {get;set;} }
     static byte[] Download(string path,bool binary) {
-        ServicePointManager.SecurityProtocol=SecurityProtocolType.SystemDefault;
+        // The legacy .NET Framework target can reject SystemDefault during HTTPS setup.
+        ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         Uri url=new Uri(api+path);
         for(int i=0;i<3;i++){
             var req=(HttpWebRequest)WebRequest.Create(url);
@@ -145,5 +146,3 @@ partial class MusicSync {
         updates=new System.Threading.Timer(CheckUpdates,null,15000,21600000);
     }
 }
-
-
