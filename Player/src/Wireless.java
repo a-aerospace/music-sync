@@ -110,9 +110,9 @@ public class Wireless extends JobService {
     }
     static KeyStore keys(boolean newPair) throws Exception{
         KeyStore k=KeyStore.getInstance("AndroidKeyStore");k.load(null);
-        // Keep the certificate pinned by a paired PC. New pairings on Keystore2
+        // Keep the certificate pinned by a paired PC. New pairings on Pie and Keystore2
         // use ECDSA because Conscrypt's RSA operation can reject the old key.
-        if(newPair&&Build.VERSION.SDK_INT>=31){
+        if(newPair&&(Build.VERSION.SDK_INT==28 || Build.VERSION.SDK_INT>=31)){
             if(!k.containsAlias(ALIAS)||!"EC".equals(k.getCertificate(ALIAS).getPublicKey().getAlgorithm())){
                 KeyPairGenerator gen=KeyPairGenerator.getInstance("EC","AndroidKeyStore");
                 gen.initialize(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY)
@@ -217,7 +217,8 @@ public class Wireless extends JobService {
             wifi=null;
             for(Network n:cm.getAllNetworks()){
                 NetworkCapabilities cap=cm.getNetworkCapabilities(n);
-                if(cap==null || !cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                if(cap==null || cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_WIFI_P2P)
+                    || !cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                     || !cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))continue;
                 wifi=n;
                 address=wifiAddress(c,cm.getLinkProperties(n));

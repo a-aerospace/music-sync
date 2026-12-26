@@ -66,6 +66,8 @@ public final class WifiListener extends Service {
     }
     final ConnectivityManager.NetworkCallback callback=new ConnectivityManager.NetworkCallback(){
         public void onAvailable(Network network){
+            NetworkCapabilities caps=cm.getNetworkCapabilities(network);
+            if(caps==null || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_WIFI_P2P))return;
             if(network.equals(active))return;
             closeSocket();active=network;
             listen.run();
