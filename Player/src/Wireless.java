@@ -127,17 +127,50 @@ public class Wireless extends JobService {
         }
         return k;
     }
+    static InetAddress wifiAddress(Context c,LinkProperties props){
+        String name=props==null?null:props.getInterfaceName();
+        if(props!=null)for(LinkAddress link:props.getLinkAddresses()){
+            InetAddress ip=link.getAddress();
+            if(ip instanceof Inet4Address && ip.isSiteLocalAddress())return ip;
+        }
+        try{
+            if(name!=null){
+                NetworkInterface nic=NetworkInterface.getByName(name);
+                if(nic!=null)for(InetAddress ip:Collections.list(nic.getInetAddresses()))
+                    if(ip instanceof Inet4Address && ip.isSiteLocalAddress())return ip;
+            }
+        }catch(SocketException ignored){}
+        // Older phones can report the Wi-Fi IPv4 address before LinkProperties does.
+        if(Build.VERSION.SDK_INT<31)try{
+            WifiManager wm=c.getApplicationContext().getSystemService(WifiManager.class);
+            android.net.wifi.WifiInfo info=wm==null?null:wm.getConnectionInfo();
+            if(info==null)return null;
+            int v=info.getIpAddress();
+            InetAddress ip=InetAddress.getByAddress(new byte[]{(byte)v,(byte)(v>>>8),(byte)(v>>>16),(byte)(v>>>24)});
+            if(ip.isSiteLocalAddress()){
+                NetworkInterface owner=NetworkInterface.getByInetAddress(ip);
+                if(owner!=null && (name==null || name.equals(owner.getName())))return ip;
+            }
+        }catch(IOException ignored){}
+        return null;
+    }
     static void run(Context c,boolean pair) throws Exception{
         ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
         Network wifi=null;
-        for(Network n:cm.getAllNetworks()){
-            NetworkCapabilities cap=cm.getNetworkCapabilities(n);
-            if(cap!=null && cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)){wifi=n;break;}
+        InetAddress address=null;
+        for(int attempt=0;attempt<5 && address==null;attempt++){
+            if(attempt>0)Thread.sleep(500);
+            wifi=null;
+            for(Network n:cm.getAllNetworks()){
+                NetworkCapabilities cap=cm.getNetworkCapabilities(n);
+                if(cap==null || !cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    || !cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))continue;
+                wifi=n;
+                address=wifiAddress(c,cm.getLinkProperties(n));
+                if(address!=null)break;
+            }
         }
         if(wifi==null){report("Connectez-vous au Wi-Fi.");return;}
-        InetAddress address=null;
-        LinkProperties props=cm.getLinkProperties(wifi);
-        for(LinkAddress a:props.getLinkAddresses())if(a.getAddress() instanceof Inet4Address && a.getAddress().isSiteLocalAddress())address=a.getAddress();
         if(address==null){report("Adresse Wi-Fi introuvable.");return;}
         report("Recherche du PC…");
         KeyStore store=keys(pair&&!paired(c));
@@ -291,7 +324,3 @@ public class Wireless extends JobService {
         if(!MessageDigest.isEqual(hash,digest.digest()))throw new IOException("Checksum mismatch");
     }
 }
-
-
-
-
