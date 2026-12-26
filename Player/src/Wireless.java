@@ -159,6 +159,9 @@ public class Wireless extends JobService {
         return null;
     }
     static boolean bindDiscovery(ConnectivityManager cm,Network wifi,DatagramSocket socket) throws IOException{
+        // Android 9 can fail inside Network.bindSocket even on a usable WLAN.
+        // Receive broadcasts normally and verify the sender against Wi-Fi routes.
+        if(Build.VERSION.SDK_INT==28)return false;
         try{
             wifi.bindSocket(socket);
             return true;
@@ -170,7 +173,11 @@ public class Wireless extends JobService {
     }
     // A wildcard socket receives broadcasts from other interfaces too.
     static boolean localPeer(ConnectivityManager cm,Network wifi,InetAddress peer){
-        if(!(peer instanceof Inet4Address) || !peer.isSiteLocalAddress() || !wifi.equals(cm.getActiveNetwork()))return false;
+        if(!(peer instanceof Inet4Address) || !peer.isSiteLocalAddress())return false;
+        if(Build.VERSION.SDK_INT!=28 && !wifi.equals(cm.getActiveNetwork()))return false;
+        NetworkCapabilities caps=cm.getNetworkCapabilities(wifi);
+        if(caps==null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+            || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))return false;
         LinkProperties props=cm.getLinkProperties(wifi);
         if(props==null)return false;
         for(RouteInfo route:props.getRoutes())
@@ -253,7 +260,14 @@ public class Wireless extends JobService {
                     String beacon=new String(d.getData(),0,d.getLength(),"US-ASCII");
                     if(!beacon.matches("MusicSync[12]"+(pair?"P":"S")+"[A-F0-9]{32}"))continue;
                     batch=beacon.startsWith("MusicSync2");
-                    pc=d.getAddress();discovery.send(d);break;
+                    pc=d.getAddress();
+                    if(!bound && Build.VERSION.SDK_INT==28){
+                        // The PC connects to the reply's source IP, independent of UDP port.
+                        setup.step="J9 · Réponse au PC";
+                        try(DatagramSocket reply=new DatagramSocket(0,address)){reply.send(d);}
+                    }else discovery.send(d);
+                    setup.step=null;
+                    break;
                 }
             }finally{
                 if(multicast!=null)try{multicast.release();}
