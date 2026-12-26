@@ -94,9 +94,13 @@ public class Wireless extends JobService {
         if(!permissions(c)||(!pair&&!paired(c))||!busy.compareAndSet(false,true))return false;
         canceled=false;publish(null);
         new Thread(()->{
-            try{run(c,pair);}
+            Setup setup=new Setup();
+            try{run(c,pair,setup);}
             catch(SocketTimeoutException e){report("PC introuvable. Vérifiez le Wi-Fi.");}
-            catch(Exception e){android.util.Log.w("MusicSync","Sync interrupted",e);report("Synchronisation interrompue. Réessayez.");}
+            catch(Exception e){
+                android.util.Log.w("MusicSync","Sync interrupted",e);
+                report(pair && setup.step!=null ? setup.failure(e) : "Synchronisation interrompue. Réessayez.");
+            }
             finally{
                 finishTransfer();busy.set(false);
                 ui.post(()->{if(screen!=null)screen.wifiLabel();if(done!=null)done.run();});
@@ -154,7 +158,30 @@ public class Wireless extends JobService {
         }catch(IOException ignored){}
         return null;
     }
-    static void run(Context c,boolean pair) throws Exception{
+    static final class Setup {
+        String step="J1 · Réseau Wi-Fi";
+        String failure(Exception e){
+            Throwable cause=e;
+            for(int i=0;i<6 && cause.getCause()!=null;i++)cause=cause.getCause();
+            return "Jumelage impossible\n"+step+" ("+cause.getClass().getSimpleName()+")";
+        }
+        DatagramSocket discovery() throws SocketException{
+            step="J6 · Port de découverte";
+            return new DatagramSocket(PORT);
+        }
+    }
+    // Some phones reject multicast locks. Broadcast discovery can still work.
+    static WifiManager.MulticastLock acquireMulticast(Context c){
+        try{
+            WifiManager.MulticastLock lock=c.getSystemService(WifiManager.class).createMulticastLock("music-sync");
+            lock.acquire();
+            return lock;
+        }catch(RuntimeException e){
+            android.util.Log.w("MusicSync","Multicast lock unavailable",e);
+            return null;
+        }
+    }
+    static void run(Context c,boolean pair,Setup setup) throws Exception{
         ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
         Network wifi=null;
         InetAddress address=null;
@@ -173,23 +200,29 @@ public class Wireless extends JobService {
         if(wifi==null){report("Connectez-vous au Wi-Fi.");return;}
         if(address==null){report("Adresse Wi-Fi introuvable.");return;}
         report("Recherche du PC…");
+        setup.step="J2 · Clé du téléphone";
         KeyStore store=keys(pair&&!paired(c));
+        setup.step="J3 · Certificat du téléphone";
         MessageDigest hash=MessageDigest.getInstance("SHA-256");
         byte[] fingerprint=hash.digest(store.getCertificate(ALIAS).getEncoded());
         String pin=hex(fingerprint).substring(0,16).replaceAll("(.{4})(?!$)","$1 ");
+        setup.step="J4 · Connexion sécurisée";
         KeyManagerFactory km=KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());km.init(store,null);
         SSLContext tls=SSLContext.getInstance("TLS");tls.init(km.getKeyManagers(),null,null);
-        WifiManager.MulticastLock multicast=c.getSystemService(WifiManager.class).createMulticastLock("music-sync");
+        setup.step="J5 · Port sécurisé";
         try(SSLServerSocket server=(SSLServerSocket)tls.getServerSocketFactory().createServerSocket(PORT,1,address);
-            DatagramSocket discovery=new DatagramSocket(PORT)){
+            DatagramSocket discovery=setup.discovery()){
+            setup.step="J7 · Configuration TLS";
             server.setEnabledProtocols(new String[]{"TLSv1.2"});
             server.setSoTimeout(7000);
+            setup.step="J8 · Liaison Wi-Fi";
             wifi.bindSocket(discovery);
             InetAddress pc=null;
             boolean batch=false;
-            multicast.acquire();
+            WifiManager.MulticastLock multicast=acquireMulticast(c);
             try{
                 if(pair)report("Code de jumelage\n"+pin);
+                setup.step=null;
                 long end=SystemClock.elapsedRealtime()+(pair?180000:18000);
                 discovery.setSoTimeout(1000);
                 while(!canceled&&SystemClock.elapsedRealtime()<end){
@@ -201,7 +234,10 @@ public class Wireless extends JobService {
                     batch=beacon.startsWith("MusicSync2");
                     pc=d.getAddress();discovery.send(d);break;
                 }
-            }finally{multicast.release();}
+            }finally{
+                if(multicast!=null)try{multicast.release();}
+                catch(RuntimeException e){android.util.Log.w("MusicSync","Multicast release failed",e);}
+            }
             if(pc==null)throw new SocketTimeoutException();
             try(SSLSocket client=(SSLSocket)server.accept()){
                 if(!pc.equals(client.getInetAddress()))throw new IOException();
