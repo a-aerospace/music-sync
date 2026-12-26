@@ -158,6 +158,26 @@ public class Wireless extends JobService {
         }catch(IOException ignored){}
         return null;
     }
+    static boolean bindDiscovery(ConnectivityManager cm,Network wifi,DatagramSocket socket) throws IOException{
+        try{
+            wifi.bindSocket(socket);
+            return true;
+        }catch(IOException | RuntimeException e){
+            if(socket.isClosed() || socket.isConnected() || !wifi.equals(cm.getActiveNetwork()))throw e;
+            android.util.Log.w("MusicSync","Using default Wi-Fi for discovery",e);
+            return false;
+        }
+    }
+    // A wildcard socket receives broadcasts from other interfaces too.
+    static boolean localPeer(ConnectivityManager cm,Network wifi,InetAddress peer){
+        if(!(peer instanceof Inet4Address) || !peer.isSiteLocalAddress() || !wifi.equals(cm.getActiveNetwork()))return false;
+        LinkProperties props=cm.getLinkProperties(wifi);
+        if(props==null)return false;
+        for(RouteInfo route:props.getRoutes())
+            if((route.getGateway()==null || route.getGateway().isAnyLocalAddress())
+                && !route.isDefaultRoute() && route.matches(peer))return true;
+        return false;
+    }
     static final class Setup {
         String step="J1 · Réseau Wi-Fi";
         String failure(Exception e){
@@ -216,7 +236,7 @@ public class Wireless extends JobService {
             server.setEnabledProtocols(new String[]{"TLSv1.2"});
             server.setSoTimeout(7000);
             setup.step="J8 · Liaison Wi-Fi";
-            wifi.bindSocket(discovery);
+            boolean bound=bindDiscovery(cm,wifi,discovery);
             InetAddress pc=null;
             boolean batch=false;
             WifiManager.MulticastLock multicast=acquireMulticast(c);
@@ -229,6 +249,7 @@ public class Wireless extends JobService {
                     DatagramPacket d=new DatagramPacket(new byte[64],64);
                     try{discovery.receive(d);}catch(SocketTimeoutException e){continue;}
                     if(d.getLength()!=43||!d.getAddress().isSiteLocalAddress())continue;
+                    if(!bound && !localPeer(cm,wifi,d.getAddress()))continue;
                     String beacon=new String(d.getData(),0,d.getLength(),"US-ASCII");
                     if(!beacon.matches("MusicSync[12]"+(pair?"P":"S")+"[A-F0-9]{32}"))continue;
                     batch=beacon.startsWith("MusicSync2");

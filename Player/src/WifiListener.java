@@ -90,10 +90,10 @@ public final class WifiListener extends Service {
             DatagramSocket s=null;
             try{
                 s=new DatagramSocket(PORT);
-                network.bindSocket(s);
+                boolean pinned=Wireless.bindDiscovery(cm,network,s);
                 socket=s;
                 final DatagramSocket bound=s;
-                new Thread(()->receive(bound),"MusicSync-Signal").start();
+                new Thread(()->receive(bound,network,pinned),"MusicSync-Signal").start();
             }catch(Exception ex){
                 if(s!=null)s.close();
                 socket=null;
@@ -110,7 +110,7 @@ public final class WifiListener extends Service {
         mac.update(data,0,32);
         return MessageDigest.isEqual(mac.doFinal(),Arrays.copyOfRange(data,32,64));
     }
-    void receive(DatagramSocket bound){
+    void receive(DatagramSocket bound,Network network,boolean pinned){
         try{
             String token=Wireless.prefs(this).getString("token","");
             if(token.length()!=64)return;
@@ -121,6 +121,7 @@ public final class WifiListener extends Service {
                 DatagramPacket packet=new DatagramPacket(buffer,buffer.length);
                 bound.receive(packet);
                 if(packet.getLength()!=64||!packet.getAddress().isSiteLocalAddress())continue;
+                if(!pinned && !Wireless.localPeer(cm,network,packet.getAddress()))continue;
                 byte[] data=Arrays.copyOf(buffer,64);
                 if(!valid(data,key,System.currentTimeMillis()/1000))continue;
                 String nonce=Wireless.hex(Arrays.copyOfRange(data,16,32));
