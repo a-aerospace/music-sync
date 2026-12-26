@@ -32,6 +32,7 @@ public class Player extends Activity {
     final String permission=Build.VERSION.SDK_INT>=33?"android.permission.READ_MEDIA_AUDIO":"android.permission.READ_EXTERNAL_STORAGE";
     final Handler handler=new Handler(Looper.getMainLooper());
     final ExecutorService work=Executors.newSingleThreadExecutor();
+    final ExecutorService scans=Executors.newSingleThreadExecutor();
     final LruCache<Uri,Bitmap> covers=new LruCache<Uri,Bitmap>(12*1024*1024){
         protected int sizeOf(Uri key,Bitmap b){return b.getByteCount();}
     };
@@ -148,7 +149,8 @@ public class Player extends Activity {
     }
     protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
-        if(mixRequest(intent)){pendingMix=true;load();}
+        // Android resumes us after onNewIntent. Let onResume issue the single refresh.
+        if(mixRequest(intent))pendingMix=true;
     }
     void pinMix(){
         ShortcutManager manager=getSystemService(ShortcutManager.class);
@@ -317,25 +319,44 @@ public class Player extends Activity {
         generation++;handler.removeCallbacksAndMessages(null);
         if(observing)getContentResolver().unregisterContentObserver(observer);
         if(service!=null)service.changed=null;
-        unbindService(connection);work.shutdownNow();super.onDestroy();
+        unbindService(connection);work.shutdownNow();scans.shutdownNow();super.onDestroy();
     }
     String clean(String s,String fallback){return s==null||s.trim().isEmpty()||"<unknown>".equals(s)?fallback:s;}
+    Playback.Song readSong(Cursor c){
+        String file=clean(c.getString(4),"Morceau").replaceFirst("[.][^.]+$","");
+        return new Playback.Song(ContentUris.withAppendedId(MUSIC,c.getLong(0)),
+            clean(c.getString(1),file),clean(c.getString(2),"Artiste inconnu"),clean(c.getString(3),"Album inconnu"),
+            c.getString(5),c.getInt(6),c.getInt(7));
+    }
     void load(){
         if(service==null||isDestroyed())return;
         int ticket=++generation;
         if(!allowed()){draw();return;}
+        if(pendingMix && !service.songs.isEmpty()){
+            pendingMix=false;
+            service.shuffleAllNow();
+        }
+        final boolean quickStart=pendingMix;
         if(!observing){getContentResolver().registerContentObserver(MUSIC,true,observer);observing=true;}
-        work.execute(()->{
+        scans.execute(()->{
             ArrayList<Playback.Song> found=new ArrayList<>();boolean bad=false;
             String selection=Build.VERSION.SDK_INT>=29?"relative_path LIKE 'Music/%'":"_data LIKE '%/Music/%'";
             try(Cursor c=getContentResolver().query(MUSIC,new String[]{"_id","title","artist","album","_display_name","album_id","track","duration"},
                     selection,null,"album COLLATE NOCASE, album_id, track, title COLLATE NOCASE")){
                 if(c==null)bad=true;
-                else while(c.moveToNext()){
-                    String file=clean(c.getString(4),"Morceau").replaceFirst("[.][^.]+$","");
-                    found.add(new Playback.Song(ContentUris.withAppendedId(MUSIC,c.getLong(0)),
-                        clean(c.getString(1),file),clean(c.getString(2),"Artiste inconnu"),clean(c.getString(3),"Album inconnu"),
-                        c.getString(5),c.getInt(6),c.getInt(7)));
+                else {
+                    if(quickStart && c.getCount()>0 && c.moveToPosition(new Random().nextInt(c.getCount()))){
+                        Playback.Song first=readSong(c);
+                        runOnUiThread(()->{
+                            if(ticket!=generation || service==null || !pendingMix || !allowed())return;
+                            pendingMix=false;
+                            // library() retains this track and appends the remaining songs shuffled.
+                            service.library(Collections.singletonList(first));
+                            service.shuffleAllNow();
+                        });
+                        c.moveToPosition(-1);
+                    }
+                    while(c.moveToNext())found.add(readSong(c));
                 }
             }catch(RuntimeException e){bad=true;}
             final boolean problem=bad;
